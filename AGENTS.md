@@ -13,7 +13,7 @@ The model config and its loader exist; nothing has run on Colab yet. Keep this l
 
 - [x] 1. Research and plan (`docs/PLAN.md`), including the Colab terms decision
 - [x] 2. Model config format, loader and the Qwen4 config
-- [ ] 3. llama.cpp install script, pinned build
+- [x] 3. llama.cpp install script, pinned build
 - [ ] 4. Model download, with optional Drive cache
 - [ ] 5. Server start script: hardware detection, memory config, profiles
 - [ ] 6. Colab session script: start, connect, stop
@@ -23,6 +23,8 @@ The model config and its loader exist; nothing has run on Colab yet. Keep this l
 - [ ] 9. Colab notebook tying the scripts together
 - [ ] 10. Benchmark utility
 - [ ] 11. README: setup, limits, Colab-side acceptance steps
+
+The user said on 2026-12-24 to do all steps without stopping after each one. The first L4 run still needs their go-ahead.
 
 Each item is one PR or a few small ones. Reorder or split them if the plan calls for it.
 
@@ -84,7 +86,7 @@ Files, sizes, SHA-256 values, sampling and flags are in `models/qwen4-35b-hereti
 
 ### llama.cpp
 - Pinned: v1.2.0, build `b13368`. It includes Qwen4 support (PR #33626, merged 2026-12-03).
-- Prebuilt Linux CUDA binaries are attached to the `b...` releases, not to `v...` ones. Use the CUDA 12.8 build plus its `cudart` archive. *Unverified:* that it runs on a Colab L4.
+- Prebuilt Linux CUDA binaries are attached to the `b...` releases, not to `v...` ones. Use the CUDA 12.8 build plus its `cudart` archive. The only library missing from the archives is `libcuda.so.1`, which comes with the GPU driver. *Unverified:* that it runs on a Colab L4.
 - `--fit` is on by default and changes unset arguments to fit memory. Pass `--fit off`, so nothing is downgraded silently.
 
 ### Colab terms
