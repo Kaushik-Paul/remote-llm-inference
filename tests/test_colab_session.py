@@ -217,6 +217,15 @@ def test_connect_forwards_only_to_this_computer(box: Box):
     assert "still running" in output
 
 
+def test_run_uses_the_project_folder_on_the_runtime(box: Box):
+    assert box.run("run", "ls")[0] == 1  # no runtime yet
+    box.run("start", answer="y")
+    assert box.run("run", "tail build/run/server.log")[0] == 0
+    last = (box.path / "ssh-args").read_text().splitlines()[-1]
+    assert last == "cd /content/llm && tail build/run/server.log"
+    assert "give one command" in box.run("run")[1]
+
+
 def test_stop_deletes_the_runtime(box: Box):
     box.run("start", answer="y")
     code, output = box.run("stop")
