@@ -9,10 +9,10 @@ Run an open-weight GGUF model with llama.cpp on a Google Colab L4 and use it fro
 
 ## Status
 
-Planned, nothing implemented yet. Keep this list current in every PR. Details are in the plan.
+The model config and its loader exist; nothing has run on Colab yet. Keep this list current in every PR. Details are in the plan.
 
 - [x] 1. Research and plan (`docs/PLAN.md`), including the Colab terms decision
-- [ ] 2. Model config format, loader and the Qwen4 config
+- [x] 2. Model config format, loader and the Qwen4 config
 - [ ] 3. llama.cpp install script, pinned build
 - [ ] 4. Model download, with optional Drive cache
 - [ ] 5. Server start script: hardware detection, memory config, profiles
@@ -40,10 +40,10 @@ Each item is one PR or a few small ones. Reorder or split them if the plan calls
 
 The user wants to replace Qwen with another model later. Switching must mean adding one config file and changing one setting, with no code edits.
 
-- Each model is one file, `models/<alias>.toml`. The first is `models/qwen4-35b-heretic.toml`. The notebook's settings cell picks the model by alias.
+- Each model is one file, `models/<alias>.toml`, described in `models/README.md`. `scripts/model_config.py` loads and checks it. The first is `models/qwen4-35b-heretic.toml`. The notebook's settings cell picks the model by alias.
 - Everything specific to a model lives in that file:
   - Hugging Face repo and revision, and per quantization the exact filenames and sizes
-  - minimum llama.cpp revision
+  - minimum llama.cpp build
   - default quantization, context length and memory flags per GPU type
   - coding and fast-chat profiles: sampling values, chat template arguments, extra server flags
   - capabilities: tool calling, reasoning, speculative decoding, context and output limits
@@ -67,29 +67,25 @@ The user wants to replace Qwen with another model later. Switching must mean add
 Checked on 2026-12-24. Items marked *unverified* must be confirmed before anything relies on them. Memory figures, sources and tables are in the plan.
 
 ### Current model: Qwen4-35B-A3B Heretic v3
-These values belong in `models/qwen4-35b-heretic.toml` once it exists.
-- Repo: `OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF`. The v3 files are in the repo root; `v1/` and `v2/` hold older releases, so download by exact filename.
-- Revision `a31d2884817f3a887bf3df014d9ac4106a287b18`. SHA-256 values are in the Hugging Face tree API (`lfs.oid`).
-- UD-IQ4_XS (preferred):
-  - `Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-IQ4_XS-00001-of-00002.gguf`, 20,516,282,464 bytes
-  - `Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-IQ4_XS-00002-of-00002.gguf`, 11,520,258,240 bytes (n-gram table)
-- UD-Q3_K_XL fallback: same naming, first file 19,360,743,520 bytes, second 11,520,258,240 bytes.
-- Start llama-server with the `-00001-of-00002` file; it loads the second by itself.
-- Model card command: `-ngl 99 -fa on -c 32768 --jinja --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0`
-- Thinking off: `--chat-template-kwargs '{"enable_thinking": false}'` with `--temp 0.7 --top-p 0.8 --top-k 20 --min-p 0 --presence-penalty 1.5`
-- MTP: `--spec-type draft-mtp --spec-draft-n-max 2` (or `3`). CPU expert offload: `--n-cpu-moe N`.
-- The chat template accepts `reasoning_effort` `low`, `high`, `xhigh` and `off`; `medium` raises an error.
+Files, sizes, SHA-256 values, sampling and flags are in `models/qwen4-35b-heretic.toml`. Don't repeat them here.
+- The v3 files are in the repo root; `v1/` and `v2/` hold older releases, so download by exact filename.
+- Start llama-server with the `-00001-of-00002` file; it loads the second (the n-gram table) by itself.
+- `reasoning_effort` accepts `low`, `high` (the default), `xhigh` and `off`; `medium` raises an error. `enable_thinking: false` equals `off`.
+- The model natively supports a 1,048,576-token context, so GPU memory is the only limit on context length.
+- MTP can also use `--spec-draft-n-max 3`. CPU expert offload is `--n-cpu-moe N`.
 - The card says its evaluation used UD-Q4_K_XL; the other formats only got a load check and an MMLU-100 smoke test.
 
 ### GPU
 - **Target the L4 (24 GB).** The UD-IQ4_XS main file alone is 20.5 GB (19.1 GiB), so it cannot fit in a T4's 16 GB.
 - The n-gram table (11.5 GB) stays in the memory-mapped file by default (`--lazy-mode auto`). Never pass `--no-mmap`.
-- Calculated, not measured: UD-IQ4_XS at 32K context needs about 20 GiB of VRAM, so no CPU offload. 64K should fit too.
+- Calculated, not measured: UD-IQ4_XS at 32K context needs about 20 GiB of VRAM, so no CPU offload. 64K needs about 20.4 GiB and should fit too.
+- 32K is the default. The user wants 64K tried as well (2026-12-24), so the first L4 run tests both. Changing the default is one line, `default_context`.
 - T4 is only an optional fallback, with a smaller quantization or CPU expert offload. Build and test for L4 first.
 
 ### llama.cpp
 - Pinned: v1.2.0, build `b13368`. It includes Qwen4 support (PR #33626, merged 2026-12-03).
 - Prebuilt Linux CUDA binaries are attached to the `b...` releases, not to `v...` ones. Use the CUDA 12.8 build plus its `cudart` archive. *Unverified:* that it runs on a Colab L4.
+- `--fit` is on by default and changes unset arguments to fit memory. Pass `--fit off`, so nothing is downgraded silently.
 
 ### Colab terms
 - The FAQ bans, for all managed runtimes, "file hosting, media serving, or other web service offerings not related to interactive compute with Colab" and "connecting to remote proxies". Paid plans do not lift these.
@@ -114,4 +110,6 @@ These values belong in `models/qwen4-35b-heretic.toml` once it exists.
 
 - Python 3.12, `uv`, type hints, `from __future__ import annotations`. Shell scripts use `set -euo pipefail`.
 - The notebook stays thin: settings in one cell, logic in `scripts/`.
+- Checks: `uv run pytest`, `uv run ruff check .` and `uv run ruff format .`. Dependencies are in `pyproject.toml`, which replaces the spec's `requirements.txt`.
+- Scripts that run on the VM use only the standard library where practical.
 - Keep it simple: no extra services or layers unless the spec needs them.

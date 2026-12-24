@@ -1,0 +1,19 @@
+[project]
+name = "remote-llm-inference"
+version = "0.1.0"
+description = "Run a GGUF model on a Google Colab GPU and use it from local tools"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["scripts"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
