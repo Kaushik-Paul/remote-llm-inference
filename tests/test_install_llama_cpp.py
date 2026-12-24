@@ -9,7 +9,14 @@ SCRIPT = Path(__file__).parent.parent / "scripts" / "install_llama_cpp.sh"
 
 def install(tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
     """Run the script against a folder instead of GitHub."""
-    env = os.environ | {"LLAMA_CPP_BASE_URL": (tmp_path / "release").as_uri()}
+    no_pause = tmp_path / "bin" / "sleep"
+    no_pause.parent.mkdir()
+    no_pause.write_text("#!/bin/sh\n")
+    no_pause.chmod(0o755)
+    env = os.environ | {
+        "LLAMA_CPP_BASE_URL": (tmp_path / "release").as_uri(),
+        "PATH": f"{no_pause.parent}:{os.environ['PATH']}",
+    }
     command = [str(SCRIPT), "--dir", str(tmp_path / "out"), *args]
     return subprocess.run(command, check=False, env=env, capture_output=True, text=True)
 

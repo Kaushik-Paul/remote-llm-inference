@@ -20,7 +20,7 @@ The model config and its loader exist; nothing has run on Colab yet. Keep this l
 - [ ] First L4 run, only with the user's go-ahead
 - [x] 7. API smoke tests, including tool calling
 - [x] 8. Client configs: OpenCode, Crush, OpenAI SDK, curl
-- [ ] 9. Colab notebook tying the scripts together
+- [x] 9. Colab notebook tying the scripts together
 - [x] 10. Benchmark utility
 - [ ] 11. README: setup, limits, Colab-side acceptance steps
 
@@ -113,7 +113,7 @@ Files, sizes, SHA-256 values, sampling and flags are in `models/qwen4-35b-hereti
 ## Conventions
 
 - Python 3.12, `uv`, type hints, `from __future__ import annotations`. Shell scripts use `set -euo pipefail`.
-- The notebook stays thin: settings in one cell, logic in `scripts/`.
+- The notebook stays thin: settings in one cell, logic in `scripts/`. `colab_session.sh` overrides them with `LLM_...` variables; an empty value means the default, because the Colab kernel keeps old values between runs.
 - Checks: `uv run pytest`, `uv run ruff check .` and `uv run ruff format .`. Dependencies are in `pyproject.toml`, which replaces the spec's `requirements.txt`.
 - `tests/test_start_server.py` also runs a real llama-server if the CPU build and a 1 MB test model are there. Get them once with `scripts/install_llama_cpp.sh --cpu` and `LLM_MODELS_DIR=tests/models python3 scripts/download_model.py stories260k --without-gpu`.
 - Scripts that run on the VM use only the standard library where practical.
