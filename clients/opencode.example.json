@@ -1,0 +1,48 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "colab": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Google Colab",
+      "options": {
+        "baseURL": "http://127.0.0.1:8080/v1",
+        "apiKey": "{env:LLM_API_KEY}",
+        "timeout": 3600000,
+        "headerTimeout": 900000,
+        "chunkTimeout": 900000
+      },
+      "models": {
+        "qwen4-35b-heretic": {
+          "name": "Qwen4-35B-A3B Uncensored Heretic v3",
+          "tool_call": true,
+          "reasoning": true,
+          "temperature": false,
+          "limit": {
+            "context": 32768,
+            "output": 8192
+          },
+          "interleaved": {
+            "field": "reasoning_content"
+          },
+          "variants": {
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "xhigh": {
+              "reasoningEffort": "xhigh"
+            },
+            "off": {
+              "reasoningEffort": "off"
+            },
+            "medium": {
+              "disabled": true
+            }
+          }
+        }
+      }
+    }
+  }
+}
