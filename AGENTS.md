@@ -19,7 +19,7 @@ The model config and its loader exist; nothing has run on Colab yet. Keep this l
 - [ ] 6. Colab session script: start, connect, stop
 - [ ] First L4 run, only with the user's go-ahead
 - [x] 7. API smoke tests, including tool calling
-- [ ] 8. Client configs: OpenCode, Crush, OpenAI SDK, curl
+- [x] 8. Client configs: OpenCode, Crush, OpenAI SDK, curl
 - [ ] 9. Colab notebook tying the scripts together
 - [x] 10. Benchmark utility
 - [ ] 11. README: setup, limits, Colab-side acceptance steps
@@ -73,6 +73,7 @@ Files, sizes, SHA-256 values, sampling and flags are in `models/qwen4-35b-hereti
 - The v3 files are in the repo root; `v1/` and `v2/` hold older releases, so download by exact filename.
 - Start llama-server with the `-00001-of-00002` file; it loads the second (the n-gram table) by itself.
 - `reasoning_effort` accepts `low`, `high` (the default), `xhigh` and `off`; `medium` raises an error. `enable_thinking: false` equals `off`.
+- Tested with the real template on a local llama-server: requests can set `reasoning_effort` to any level only if the server has no `enable_thinking` default. With `enable_thinking: true` as default, `off` is silently ignored. With `false`, `low` and higher return an error. So the `coding` profile sets neither, and the `chat` profile cannot turn thinking on per request.
 - The model natively supports a 1,048,576-token context, so GPU memory is the only limit on context length.
 - MTP can also use `--spec-draft-n-max 3`. CPU expert offload is `--n-cpu-moe N`.
 - The card says its evaluation used UD-Q4_K_XL; the other formats only got a load check and an MMLU-100 smoke test.
@@ -106,7 +107,7 @@ Files, sizes, SHA-256 values, sampling and flags are in `models/qwen4-35b-hereti
 - With this route the local base URL is `http://127.0.0.1:8080/v1`; SSH and the CLI's connection carry the traffic. Clients that call from someone else's server (possibly Janitor AI) could not reach it.
 
 ### Local machine
-- OpenCode v2.6.7 is installed with an existing config in `~/.config/opencode/`. That file uses the old `provider` form and an `enabled_providers` list, so `colab` must be added to the list too. Crush is not installed. Python 3.12, `uv` and `gh` are available.
+- OpenCode v2.6.7 is installed with an existing config in `~/.config/opencode/`. That file uses the old `provider` form and an `enabled_providers` list, so `colab` must be added to the list too. Crush is not installed; its config was tested with v1.2.0 from a temp folder. Python 3.12, `uv` and `gh` are available.
 - This project is standalone. Don't reuse code from, or depend on, the user's other Colab projects (they run on a T4). Only ever stop a Colab runtime that this project started.
 
 ## Conventions
