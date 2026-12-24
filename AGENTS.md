@@ -101,7 +101,7 @@ These values belong in `models/qwen4-35b-heretic.toml` once it exists.
 - Google's own CLI, `google-colab-cli` (command `colab`, 0.8.1 checked), has `colab ssh`, which can act as an OpenSSH `ProxyCommand` (`--proxy-mode`). It accepts ed25519 and ecdsa keys, not RSA.
 - We use local port forwarding, with llama-server bound to `127.0.0.1` on the VM and nothing exposed publicly:
   `ssh -N -L 8080:127.0.0.1:8080 -o ProxyCommand="colab --config FILE ssh --proxy-mode" root@colab-runtime`
-- Never add `-s NAME` there: it creates a new runtime when the name is missing.
+- Never add `-s NAME` there: it creates a new runtime when the name is missing. Without it the CLI prints one line before the SSH stream, which OpenSSH ignores (tested with 9.6).
 - The CLI retries a failed allocation three times unless `COLAB_CLI_ASSIGN_RETRIES=0` is set, and shows an account block as a plain 503.
 - It cannot attach to a runtime opened from the browser. *Unverified:* that the runtime's SSH server allows port forwarding (other users describe it working), and how it behaves with long streams.
 - With this route the local base URL is `http://127.0.0.1:8080/v1`; SSH and the CLI's connection carry the traffic. Clients that call from someone else's server (possibly Janitor AI) could not reach it.
