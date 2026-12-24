@@ -99,6 +99,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if not self.allowed():
             return
+        if self.path == "/tokenize":
+            self.send(200, {"tokens": body["content"].split()})
+            return
         if not isinstance(body.get("messages"), list):
             self.send(400, {"error": {"message": "'messages' must be an array", "code": 400}})
             return
