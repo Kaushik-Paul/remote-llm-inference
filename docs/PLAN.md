@@ -107,7 +107,7 @@ One start by the user should answer all of these:
 
 1. Does the runtime's SSH server allow port forwarding? (#6524 and #6526 describe it working.)
 2. Does the CUDA 12.8 build start on the VM's driver?
-3. What are the real VRAM use and speed at 32K, then 64K?
+3. What are the real VRAM use and speed at 32K, then 64K? The user asked for 64K to be tried too. If it is stable with memory to spare, suggest it as the default.
 4. Does a long streamed answer survive, including past the CLI token's expiry?
 5. Do tool calls work from OpenCode?
 
