@@ -1,0 +1,233 @@
+"""Tests with stand-ins for `colab` and `ssh`. Nothing here contacts Google."""
+
+from __future__ import annotations
+
+import json
+import os
+import pty
+import shutil
+import subprocess
+import tarfile
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parent.parent
+FAKE_COLAB = """#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+box = Path(os.environ["BOX"])
+args = sys.argv[1:]
+retries = os.environ.get("COLAB_CLI_ASSIGN_RETRIES")
+with (box / "calls").open("a") as log:
+    log.write(json.dumps({"args": args, "retries": retries}) + "\\n")
+assert args[0] == "--config"
+sessions, action = Path(args[1]), args[2]
+server = box / "server"  # exists while a runtime is running
+if action == "sessions":
+    if not server.exists():
+        sessions.write_text("{}")
+        print("[colab] No active sessions found on server.")
+    else:
+        print(f"[llm] {server.read_text()}")
+elif action == "new":
+    if (box / "refuse").exists():
+        sys.exit("[colab] Backend returned HTTP 503 while allocating L4.")
+    server.write_text("gpu-l4")
+    sessions.write_text('{"llm": {}}')
+elif action == "stop":
+    server.unlink()
+    sessions.write_text("{}")
+elif action == "exec" and (box / "exec-fails").exists():
+    sys.exit(1)
+"""
+FAKE_SSH = """#!/bin/sh
+printf '%s\\n' "$@" > "$BOX/ssh-args"
+case "$*" in *" -N "*) exit 0 ;; esac
+cat > "$BOX/upload.tgz"
+"""
+
+
+class Box:
+    """A copy of the project with its own home folder and fake programs."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.project = path / "project"
+        for folder in ("scripts", "models", "colab"):
+            shutil.copytree(ROOT / folder, self.project / folder)
+        shutil.copy(ROOT / ".env.example", self.project)
+        for name, text in {"colab": FAKE_COLAB, "ssh": FAKE_SSH}.items():
+            program = path / "bin" / name
+            program.parent.mkdir(exist_ok=True)
+            program.write_text(text)
+            program.chmod(0o755)
+        (path / "home" / ".ssh").mkdir(parents=True)
+        (path / "home" / ".ssh" / "id_ed25519").write_text("not a real key")
+        self.env = {
+            "PATH": f"{path / 'bin'}:{os.environ['PATH']}",
+            "HOME": str(path / "home"),
+            "BOX": str(path),
+        }
+
+    def run(self, *args: str, answer: str | None = None) -> tuple[int, str]:
+        """Run the script. With an answer, it gets a terminal and the answer is typed in."""
+        command = [str(self.project / "scripts" / "colab_session.sh"), *args]
+        if answer is None:
+            result = subprocess.run(
+                command,
+                check=False,
+                env=self.env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            return result.returncode, result.stdout
+        master, slave = pty.openpty()
+        process = subprocess.Popen(command, env=self.env, stdin=slave, stdout=slave, stderr=slave)
+        os.close(slave)
+        os.write(master, answer.encode() + b"\n")
+        output = b""
+        while True:
+            try:
+                data = os.read(master, 4096)
+            except OSError:  # Linux reports the closed terminal as an error
+                break
+            if not data:
+                break
+            output += data
+        os.close(master)
+        return process.wait(), output.decode()
+
+    def calls(self, action: str) -> list[dict]:
+        path = self.path / "calls"
+        lines = path.read_text().splitlines() if path.exists() else []
+        return [c for c in map(json.loads, lines) if c["args"][2] == action]
+
+    def key(self) -> str:
+        lines = (self.project / ".env").read_text().splitlines()
+        return next(x for x in lines if x.startswith("LLM_API_KEY=")).split("=", 1)[1]
+
+    def settings(self) -> dict[str, str]:
+        args = self.calls("exec")[-1]["args"]
+        values = [args[i + 1] for i, arg in enumerate(args) if arg == "--env"]
+        return dict(value.split("=", 1) for value in values)
+
+
+@pytest.fixture
+def box(tmp_path: Path) -> Box:
+    return Box(tmp_path)
+
+
+def test_only_a_person_can_start_a_runtime(box: Box):
+    code, output = box.run("start")
+    assert code == 1
+    assert "needs a person at a terminal" in output
+    assert box.calls("new") == []
+
+
+def test_saying_no_starts_nothing(box: Box):
+    code, output = box.run("start", answer="n")
+    assert code == 1
+    assert "nothing was started" in output
+    assert box.calls("new") == []
+
+
+def test_start_sets_everything_up(box: Box):
+    code, output = box.run("start", "--context", "65536", answer="y")
+    assert code == 0, output
+    [new] = box.calls("new")
+    assert new["retries"] == "0"
+    assert new["args"][3:] == ["-s", "llm", "--gpu", "L4"]
+    with tarfile.open(box.path / "upload.tgz") as archive:
+        assert archive.extractfile("api_key").read().decode().strip() == box.key()
+        assert archive.getmember("api_key").mode & 0o777 == 0o600
+        assert "scripts/start_server.py" in archive.getnames()
+    assert box.settings()["LLM_CONTEXT"] == "65536"
+    config = json.loads((box.project / "build" / "clients" / "opencode.example.json").read_text())
+    model = config["provider"]["colab"]["models"]["qwen4-35b-heretic"]
+    assert model["limit"]["context"] == 65536
+
+
+def test_the_key_stays_secret(box: Box):
+    _, output = box.run("start", answer="y")
+    key = box.key()
+    assert len(key) >= 32
+    assert key not in output
+    assert key not in (box.path / "calls").read_text()  # colab keeps a history of its input
+    assert key not in (box.path / "ssh-args").read_text()
+    assert (box.project / ".env").stat().st_mode & 0o777 == 0o600
+    box.run("status")
+    assert box.key() == key
+
+
+def test_a_refused_start_is_not_repeated(box: Box):
+    (box.path / "refuse").touch()
+    code, output = box.run("start", answer="y")
+    assert code == 1
+    assert "Do not try again right away" in output
+    assert len(box.calls("new")) == 1
+    assert box.calls("exec") == []
+
+
+def test_only_one_runtime_at_a_time(box: Box):
+    (box.path / "server").write_text("a T4 from another project")
+    code, output = box.run("start", answer="y")
+    assert code == 1
+    assert "already has a runtime" in output
+    assert box.calls("new") == []
+
+
+def test_wrong_settings_fail_before_anything_starts(box: Box):
+    code, output = box.run("start", "--context", "5000", answer="y")
+    assert code == 1
+    assert "no L4 preset for UD-IQ4_XS at 5000" in output
+    assert box.calls("new") == []
+
+
+def test_setup_passes_every_setting_again(box: Box):
+    box.run("start", "--context", "65536", answer="y")
+    code, _ = box.run("setup", "--profile", "chat", "--no-tests")
+    assert code == 0
+    assert len(box.calls("new")) == 1
+    settings = box.settings()
+    assert settings["LLM_CONTEXT"] == ""  # not the value of the last run
+    assert (settings["LLM_PROFILE"], settings["LLM_SMOKE_TESTS"]) == ("chat", "0")
+
+
+def test_a_failed_setup_says_the_runtime_is_running(box: Box):
+    (box.path / "exec-fails").touch()
+    code, output = box.run("start", answer="y")
+    assert code == 1
+    assert "still running" in output
+
+
+def test_connect_forwards_only_to_this_computer(box: Box):
+    code, output = box.run("connect")
+    assert (code, "no runtime" in output) == (1, True)
+    box.run("start", answer="y")
+    code, output = box.run("connect")
+    assert code == 0
+    args = (box.path / "ssh-args").read_text().splitlines()
+    assert "127.0.0.1:8080:127.0.0.1:8080" in args
+    proxy = next(arg for arg in args if arg.startswith("ProxyCommand="))
+    assert "--proxy-mode" in proxy
+    assert " -s " not in proxy  # would create a runtime
+    assert "still running" in output
+
+
+def test_stop_deletes_the_runtime(box: Box):
+    box.run("start", answer="y")
+    code, output = box.run("stop")
+    assert code == 0
+    assert "No active sessions" in output
+    assert box.run("stop")[0] == 0
+
+
+def test_a_runtime_that_colab_ended_is_forgotten(box: Box):
+    box.run("start", answer="y")
+    (box.path / "server").unlink()
+    assert box.run("stop")[0] == 0
+    assert box.calls("stop") == []
+    assert box.run("start", answer="y")[0] == 0
