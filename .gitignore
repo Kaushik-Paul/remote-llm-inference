@@ -5,7 +5,6 @@
 
 # Model weights and build output
 *.gguf
-models/
 build/
 bin/
 
