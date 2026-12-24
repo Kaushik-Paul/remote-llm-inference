@@ -21,7 +21,7 @@ The model config and its loader exist; nothing has run on Colab yet. Keep this l
 - [x] 7. API smoke tests, including tool calling
 - [ ] 8. Client configs: OpenCode, Crush, OpenAI SDK, curl
 - [ ] 9. Colab notebook tying the scripts together
-- [ ] 10. Benchmark utility
+- [x] 10. Benchmark utility
 - [ ] 11. README: setup, limits, Colab-side acceptance steps
 
 The user said on 2026-12-24 to do all steps without stopping after each one. The first L4 run still needs their go-ahead.
