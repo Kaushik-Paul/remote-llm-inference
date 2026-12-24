@@ -1,9 +1,155 @@
-# Colab LLM Inference
+# Remote LLM Inference
 
-Runs an open-weight GGUF model with llama.cpp on a Google Colab GPU and exposes it to local coding tools (OpenCode, Crush, OpenAI SDK) through a private OpenAI-compatible API. Each model is one config file, so models can be swapped without code changes. The first is Qwen4-35B-A3B Uncensored Heretic v3.
+Runs an open-weight GGUF model with llama.cpp on a Google Colab GPU and gives your local coding tools (OpenCode, Crush, OpenAI SDK) a private OpenAI-compatible API. Each model is one config file, so models can be swapped without code changes. The first is Qwen4-35B-A3B Uncensored Heretic v3.
 
-**Status:** early. The model config and its loader work; nothing runs on Colab yet.
+**Status:** all scripts are written and tested locally. **Nothing has run on a Colab GPU yet**, so every memory figure below is an estimate. Work through the [first run checklist](#first-run-checklist) before relying on it.
 
-- Full requirements: [docs/SPEC.md](docs/SPEC.md)
-- Model configs, and how to add one: [models/README.md](models/README.md)
+## Before you start
+
+> **Your Colab account could be blocked.** In December 2026, four users who reached their own LLM on Colab over SSH reported "suspected abusive activity" blocks. All four also described scripted starts or retry loops. These scripts avoid both, which lowers the risk but does not remove it. Google does not say whether a private API counts as allowed use. Details and rules: [docs/PLAN.md](docs/PLAN.md).
+
+You need:
+
+- Linux with Python 3.12, `ssh` and `curl`
+- Colab with paid compute units (the free plan does not allow SSH)
+- Google's CLI: `uv tool install google-colab-cli`. Tested against the source of 0.8.1.
+- An ed25519 or ecdsa SSH key: `ssh-keygen -t ed25519`. Colab rejects RSA keys.
+
+## Use it
+
+1. Start a runtime. It asks before it uses compute units, then installs, downloads and tests everything.
+   ```
+   scripts/colab_session.sh start
+   ```
+2. Open the tunnel and leave this terminal open.
+   ```
+   scripts/colab_session.sh connect
+   ```
+3. In a second terminal, load the API key and try it.
+   ```
+   export LLM_API_KEY="$(sed -n 's/^LLM_API_KEY=//p' .env)"
+   clients/curl_examples.sh
+   ```
+4. **Delete the runtime when you are done.** Closing the tunnel does not stop it.
+   ```
+   scripts/colab_session.sh stop
+   ```
+
+The first run creates `.env` with a new API key. Defaults such as the model and context are set there. Options override them for one run.
+
+### Change settings without a new runtime
+
+`setup` restarts the server on the same runtime. It downloads nothing again unless the model or quantization changes.
+
+```
+scripts/colab_session.sh setup --context 65536     # longer context
+scripts/colab_session.sh setup --profile chat      # thinking off, faster replies
+scripts/colab_session.sh setup --speculative       # MTP speculative decoding
+```
+
+`scripts/colab_session.sh help` lists all options. Close and reopen the tunnel if it was open.
+
+## Connect your tools
+
+`start` and `setup` write configs for the running settings to `build/clients/`. Examples for the defaults are in `clients/`. Both tools read the key from `LLM_API_KEY`.
+
+**OpenCode**
+1. Copy the `colab` entry from `build/clients/opencode.example.json` into `provider` in `~/.config/opencode/opencode.json`. Leave your other providers as they are.
+2. If that file has an `enabled_providers` list, add `"colab"` to it. Otherwise OpenCode says "Model unavailable".
+3. Test it:
+   ```
+   opencode run --model colab/qwen4-35b-heretic "Say hello"
+   ```
+   Add `#low`, `#high`, `#xhigh` or `#off` to the model to choose how much it thinks.
+
+**Crush:** copy the `colab` entry from `build/clients/crush.example.json` into `providers` in `~/.config/crush/crush.json`.
+
+**Anything else that speaks the OpenAI API:** base URL `http://127.0.0.1:8080/v1`, model `qwen4-35b-heretic`, and your key. See `clients/openai_client.py` and `clients/curl_examples.sh`.
+
+After changing the context, copy the new limits into your client configs too.
+
+## Memory on an L4 (24 GB)
+
+Calculated from the model files, not measured. An L4 is reported to have about 23,000 MiB.
+
+| Context | Estimated VRAM | Longest reply | |
+|---|---|---|---|
+| 8,192 | 19,432 MiB | 2,048 | |
+| 16,384 | 19,634 MiB | 4,096 | |
+| 32,768 | 20,055 MiB | 8,192 | default |
+| 65,536 | 20,851 MiB | 16,384 | experimental |
+| 131,072 | 20,969 MiB | 32,768 | experimental, compressed KV cache |
+
+- OpenCode's first request is about 11,000 tokens, a third of a 32K context. 64K is worth using if it fits.
+- Thinking counts towards the longest reply, and may use at most half of it.
+- If the model does not fit, the script says so and lists smaller settings. It never switches by itself.
+- There are no T4 settings yet. The model file alone is larger than a T4's memory.
+
+## First run checklist
+
+Do these in order. If one fails, stop there and run `scripts/colab_session.sh stop`.
+
+1. `scripts/colab_session.sh start`. The GPU line should say L4, and the API tests should end with `0 failed`. Note "VRAM in use (measured)".
+2. `scripts/colab_session.sh connect`. It should print `Connected.`
+3. In a second terminal, with `LLM_API_KEY` set, run the same tests through the tunnel:
+   ```
+   python3 scripts/smoke_test.py
+   ```
+4. Test a long stream through the tunnel. "Longest gap" should stay small:
+   ```
+   python3 scripts/benchmark.py --prompts 500 --output 8000 --runs 1
+   ```
+5. Give OpenCode a small real task in an empty folder, without secrets nearby:
+   ```
+   mkdir -p /tmp/llm-try && cd /tmp/llm-try && git init
+   opencode run --auto --model colab/qwen4-35b-heretic "Write fizzbuzz.py with a pytest test, run the test and fix any failure"
+   ```
+6. Try 64K: close the tunnel, run `scripts/colab_session.sh setup --context 65536`, and repeat steps 2 and 3. If it is stable with memory to spare, make it the default with `default_context` in the model config.
+7. Compare settings on the runtime, with your hourly rate from `colab usage`:
+   ```
+   scripts/colab_session.sh run 'python3 scripts/benchmark.py --units-per-hour RATE --variant "MTP=--speculative" --variant "FA off=--extra-args \"--flash-attn off\"" --variant "KV q8=--extra-args \"--cache-type-k q8_0 --cache-type-v q8_0\""'
+   ```
+8. `scripts/colab_session.sh stop`. It should end with "No active sessions found".
+
+## Limits
+
+- Colab can end a runtime at any time, and everything on it is lost. Nothing reconnects by itself.
+- The API only exists on your computer while the tunnel is open. Services that call it from their own servers, possibly Janitor AI, cannot reach it.
+- One request at a time.
+- Every new runtime downloads the model again (32 GB). `--drive-cache` keeps a copy on Google Drive, but mounting Drive from the CLI is reported to time out, and it needs 32 GB of Drive space.
+- The notebook opens in the browser, but the tunnel only reaches runtimes started with `colab_session.sh`.
+- The model has reduced safety training. Treat its answers and tool calls as untrusted.
+
+## If something goes wrong
+
+| Problem | What to do |
+|---|---|
+| `start` gets no runtime | Don't retry. Open Colab in your browser first: a blocked account looks the same as a lack of GPUs. |
+| The setup fails | Fix the cause and run `setup`, or run `stop`. The runtime keeps using compute units until then. |
+| Out of memory | Use one of the settings it lists. |
+| `connect` says a session limit is reached | Close other SSH connections to the runtime. |
+| Wrong or slow answers | `scripts/colab_session.sh run 'tail -50 build/run/server.log'` |
+
+## Another model
+
+1. Copy `models/qwen4-35b-heretic.toml` to `models/<alias>.toml` and change the values. [models/README.md](models/README.md) explains them.
+2. Check it: `python3 scripts/model_config.py <alias>`
+3. Set `LLM_MODEL=<alias>` in `.env`.
+
+## Development
+
+```
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+```
+
+Two tests also run a real llama-server, if these are installed (25 MB and 1 MB):
+
+```
+scripts/install_llama_cpp.sh --cpu
+LLM_MODELS_DIR=tests/models python3 scripts/download_model.py stories260k --without-gpu
+```
+
+- Requirements: [docs/SPEC.md](docs/SPEC.md)
+- Plan, decisions and evidence: [docs/PLAN.md](docs/PLAN.md)
 - Instructions for coding agents: [AGENTS.md](AGENTS.md)
