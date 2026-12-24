@@ -81,6 +81,8 @@ Its schema has a `llamacpp` provider type with `base_url` and `api_key`. Not tes
 - **Notebook:** it must run with `colab exec -f`, because SSH only reaches runtimes started by the CLI, and opening those in the browser is reported broken ([#24](https://github.com/googlecolab/google-colab-cli/issues/24)). It will still open in the browser, but without the local API.
 - **API key:** the CLI cannot read Colab Secrets ([#157](https://github.com/googlecolab/google-colab-cli/issues/157)). The key is generated into the local `.env` and copied to a private file on the VM.
 - **Drive cache:** optional and off by default. `colab drivemount` is reported to time out ([#113](https://github.com/googlecolab/google-colab-cli/issues/113)), and it needs 32 GB of Drive space. The default is a direct Hugging Face download.
+- **File names:** the API tests are `scripts/smoke_test.py`, so the notebook can run them without pytest. `pyproject.toml` replaces `requirements.txt`. The notebook has all 14 sections, but server start and memory settings share a cell.
+- **T4:** no settings yet. Selecting a T4 gives a clear error.
 - **Janitor AI:** not supported if it calls from its own servers, since the API is only on this machine.
 
 ## Pull requests
@@ -100,7 +102,7 @@ Its schema has a `llamacpp` provider type with `base_url` and `api_key`. Not tes
 | 10 | Benchmark utility | Mock server |
 | 11 | README: setup, limits, acceptance steps | - |
 
-PRs 3 to 5 need PR 2. The rest follow in order.
+All of these are merged. The order changed slightly: the session script came after the notebook, because it runs it. The first L4 run is still open; the README has its checklist.
 
 ## First L4 run
 One start by the user should answer all of these:

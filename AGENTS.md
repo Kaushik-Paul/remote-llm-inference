@@ -9,7 +9,7 @@ Run an open-weight GGUF model with llama.cpp on a Google Colab L4 and use it fro
 
 ## Status
 
-The model config and its loader exist; nothing has run on Colab yet. Keep this list current in every PR. Details are in the plan.
+All scripts are written and tested locally. The next step is the first L4 run, with the checklist in `README.md`. Nothing has run on Colab yet. Keep this list current in every PR. Details are in the plan.
 
 - [x] 1. Research and plan (`docs/PLAN.md`), including the Colab terms decision
 - [x] 2. Model config format, loader and the Qwen4 config
@@ -22,7 +22,7 @@ The model config and its loader exist; nothing has run on Colab yet. Keep this l
 - [x] 8. Client configs: OpenCode, Crush, OpenAI SDK, curl
 - [x] 9. Colab notebook tying the scripts together
 - [x] 10. Benchmark utility
-- [ ] 11. README: setup, limits, Colab-side acceptance steps
+- [x] 11. README: setup, limits, Colab-side acceptance steps
 
 The user said on 2026-12-24 to do all steps without stopping after each one. The first L4 run still needs their go-ahead.
 
