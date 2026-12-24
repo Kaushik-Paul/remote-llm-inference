@@ -14,7 +14,7 @@ The model config and its loader exist; nothing has run on Colab yet. Keep this l
 - [x] 1. Research and plan (`docs/PLAN.md`), including the Colab terms decision
 - [x] 2. Model config format, loader and the Qwen4 config
 - [x] 3. llama.cpp install script, pinned build
-- [ ] 4. Model download, with optional Drive cache
+- [x] 4. Model download, with optional Drive cache
 - [ ] 5. Server start script: hardware detection, memory config, profiles
 - [ ] 6. Colab session script: start, connect, stop
 - [ ] First L4 run, only with the user's go-ahead
