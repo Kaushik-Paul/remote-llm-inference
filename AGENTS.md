@@ -18,7 +18,7 @@ The model config and its loader exist; nothing has run on Colab yet. Keep this l
 - [x] 5. Server start script: hardware detection, memory config, profiles
 - [ ] 6. Colab session script: start, connect, stop
 - [ ] First L4 run, only with the user's go-ahead
-- [ ] 7. API smoke tests, including tool calling
+- [x] 7. API smoke tests, including tool calling
 - [ ] 8. Client configs: OpenCode, Crush, OpenAI SDK, curl
 - [ ] 9. Colab notebook tying the scripts together
 - [ ] 10. Benchmark utility
