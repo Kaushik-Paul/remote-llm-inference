@@ -1,8 +1,8 @@
-# Qwen Colab Inference
+# Colab LLM Inference
 
-Run Qwen4-35B-A3B Uncensored Heretic v3 with llama.cpp on a Google Colab L4 and use it from local coding tools through a private OpenAI-compatible API.
+Run an open-weight GGUF model with llama.cpp on a Google Colab L4 and use it from local coding tools through a private OpenAI-compatible API. The current model is Qwen4-35B-A3B Uncensored Heretic v3; the code must not depend on it (see "Model-agnostic design").
 
-- **Full requirements: [docs/SPEC.md](docs/SPEC.md).** Read it before starting any work. It is the user's own spec, so don't edit it unless they ask. If it conflicts with this file, ask.
+- **Full requirements: [docs/SPEC.md](docs/SPEC.md).** Read it before starting any work. It is the user's own spec, so don't edit it unless they ask. If it conflicts with this file, ask, except for the changes listed under "Model-agnostic design", which the user requested later.
 - This file is the single source of truth for agent instructions. `CLAUDE.md` only imports it; never add content there.
 - When you learn something later sessions need (a verified fact, a decision, a gotcha), add it here in the same PR. Do not save it to agent memory.
 
@@ -12,7 +12,7 @@ Planning. Only the skeleton exists. Keep this list current in every PR.
 
 - [ ] 1. Research and plan (`docs/PLAN.md`), including the Colab terms decision
 - [ ] 2. llama.cpp install script, pinned revision
-- [ ] 3. Model download with Drive cache
+- [ ] 3. Model config format, the Qwen4 config, and model download with Drive cache
 - [ ] 4. Server start script: hardware detection, memory config, profiles
 - [ ] 5. Connectivity and authentication
 - [ ] 6. Colab notebook tying the scripts together
@@ -33,6 +33,24 @@ Each item is one PR or a few small ones. Reorder or split them if the plan calls
 6. Never overwrite or remove anything in `~/.config/opencode/`. Generate an example config and show how to merge it.
 7. Starting a Colab GPU runtime spends the user's compute units. Ask first, and always stop the runtime afterwards.
 
+## Model-agnostic design
+
+The user wants to replace Qwen with another model later. Switching must mean adding one config file and changing one setting, with no code edits.
+
+- Each model is one file, `models/<alias>.toml`. The first is `models/qwen4-35b-heretic.toml`. The notebook's settings cell picks the model by alias.
+- Everything specific to a model lives in that file:
+  - Hugging Face repo and revision, and per quantization the exact filenames and sizes
+  - minimum llama.cpp revision
+  - default quantization, context length and memory flags per GPU type
+  - coding and fast-chat profiles: sampling values, chat template arguments, extra server flags
+  - capabilities: tool calling, reasoning, speculative decoding, context and output limits
+- Scripts, notebook, tests and benchmarks read the config. They never contain a model name, filename, size or model-only flag, and never branch on the model.
+- Optional features are optional in the config: one or many GGUF files, with or without an n-gram table, MTP or thinking. Tests for a capability the model lacks are skipped and reported as skipped.
+- Client configs are generated from the model config. The provider ID is `colab` and its display name is `Google Colab`, replacing `colab-qwen` and `Google Colab Qwen` in the spec. The model ID is the alias, so the current reference is `colab/qwen4-35b-heretic`.
+- The notebook is `colab/inference.ipynb`, replacing `qwen4_inference.ipynb` in the spec.
+- Drive cache folders are separate per model, so switching back needs no new download.
+- Scope: GGUF models that llama.cpp supports, one loaded at a time. Don't build support for other engines or for several models at once.
+
 ## Pull requests
 
 - **Split work into several small PRs, never one big one.** Each PR covers one concern (for example the download script, the server start script, the client configs) and works on its own, so it can be reviewed and merged by itself.
@@ -45,7 +63,8 @@ Each item is one PR or a few small ones. Reorder or split them if the plan calls
 
 Checked on 2026-12-24. Items marked *unverified* must be confirmed before anything relies on them.
 
-### Model
+### Current model: Qwen4-35B-A3B Heretic v3
+These values belong in `models/qwen4-35b-heretic.toml` once it exists.
 - Repo: `OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF`. The v3 files are in the repo root; `v1/` and `v2/` hold older releases, so download by exact filename.
 - UD-IQ4_XS (preferred):
   - `Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-IQ4_XS-00001-of-00002.gguf`, 20,516,282,464 bytes

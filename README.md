@@ -1,6 +1,6 @@
-# Qwen Colab Inference
+# Colab LLM Inference
 
-Runs Qwen4-35B-A3B Uncensored Heretic v3 with llama.cpp on a Google Colab GPU and exposes it to local coding tools (OpenCode, Crush, OpenAI SDK) through a private OpenAI-compatible API.
+Runs an open-weight GGUF model with llama.cpp on a Google Colab GPU and exposes it to local coding tools (OpenCode, Crush, OpenAI SDK) through a private OpenAI-compatible API. Each model is one config file, so models can be swapped without code changes. The first is Qwen4-35B-A3B Uncensored Heretic v3.
 
 **Status:** planning. Nothing is implemented yet.
 
