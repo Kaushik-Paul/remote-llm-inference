@@ -17,7 +17,7 @@ No code changes are needed. Unknown keys, wrong types and inconsistent values ar
 | `capabilities` | `max_context`, and optionally `tool_calling`, `reasoning`, `reasoning_efforts` |
 | `quantizations.<name>` | The files to download, with size and SHA-256. The first is the one passed to llama-server. |
 | `gpus.<type>` | The default quantization and context, and the presets that are meant to work on that GPU |
-| `profiles.<name>` | `description`, `sampling`, `chat_template_kwargs` |
+| `profiles.<name>` | `description`, `sampling`, `chat_template_kwargs`, and `reasoning = true` if the model thinks in this profile |
 | `speculative` | Optional. Flags that turn on speculative decoding. |
 
 Sizes and SHA-256 values come from `https://huggingface.co/api/models/<repo>/tree/<revision>` (`size` and `lfs.oid`).
