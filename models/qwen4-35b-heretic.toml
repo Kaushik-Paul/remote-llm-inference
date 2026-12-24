@@ -1,0 +1,98 @@
+# Checked on 2026-12-24 against the model card, the Hugging Face file list and
+# llama.cpp b13368. The format is described in models/README.md.
+
+alias = "qwen4-35b-heretic"
+name = "Qwen4-35B-A3B Uncensored Heretic v3"
+repo = "OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF"
+revision = "a31d2884817f3a887bf3df014d9ac4106a287b18"
+min_llama_cpp_build = 12969 # PR #33626, "model: qwen4"
+server_args = ["--flash-attn", "on", "--jinja"]
+
+[capabilities]
+tool_calling = true
+reasoning = true
+reasoning_efforts = ["low", "high", "xhigh", "off"] # "medium" raises an error
+max_context = 1048576
+
+# The second file of each quantization is the n-gram table. llama-server loads it
+# by itself and reads it from the memory-mapped file, so it does not use VRAM.
+
+[[quantizations.UD-IQ4_XS]]
+path = "Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-IQ4_XS-00001-of-00002.gguf"
+size = 20516282464
+sha256 = "40c7bdd2fd62becb73f69e1a2b921892047deff976376091ceba6419f8064e01"
+
+[[quantizations.UD-IQ4_XS]]
+path = "Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-IQ4_XS-00002-of-00002.gguf"
+size = 11520258240
+sha256 = "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+
+[[quantizations.UD-Q3_K_XL]]
+path = "Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-Q3_K_XL-00001-of-00002.gguf"
+size = 19360743520
+sha256 = "cfbe987f4de9604b8b970f8c1675d7604ebbece45b6302b08d15c289ccb8fe4c"
+
+[[quantizations.UD-Q3_K_XL]]
+path = "Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-Q3_K_XL-00002-of-00002.gguf"
+size = 11520258240
+sha256 = "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+
+# estimated_vram_mib is calculated (docs/PLAN.md), not measured on a GPU.
+# max_output is our choice: a quarter of the context.
+
+[gpus.L4]
+default_quantization = "UD-IQ4_XS"
+default_context = 32768
+
+[[gpus.L4.presets]]
+quantization = "UD-IQ4_XS"
+context = 8192
+max_output = 2048
+estimated_vram_mib = 19432
+
+[[gpus.L4.presets]]
+quantization = "UD-IQ4_XS"
+context = 16384
+max_output = 4096
+estimated_vram_mib = 19634
+
+[[gpus.L4.presets]]
+quantization = "UD-IQ4_XS"
+context = 32768
+max_output = 8192
+estimated_vram_mib = 20055
+
+[[gpus.L4.presets]]
+quantization = "UD-IQ4_XS"
+context = 65536
+max_output = 16384
+estimated_vram_mib = 20851
+experimental = true
+
+[[gpus.L4.presets]]
+quantization = "UD-IQ4_XS"
+context = 131072
+max_output = 32768
+estimated_vram_mib = 20969
+experimental = true
+server_args = ["--cache-type-k", "q8_0", "--cache-type-v", "q8_0"]
+
+# Fallback if UD-IQ4_XS turns out not to fit. Its VRAM use was not calculated.
+[[gpus.L4.presets]]
+quantization = "UD-Q3_K_XL"
+context = 32768
+max_output = 8192
+
+[profiles.coding]
+description = "Thinking on, for coding agents"
+sampling = { temp = 1.0, top_p = 0.95, top_k = 20, min_p = 0.0, presence_penalty = 0.0 }
+chat_template_kwargs = { enable_thinking = true }
+
+[profiles.chat]
+description = "Thinking off, for fast replies"
+sampling = { temp = 0.7, top_p = 0.8, top_k = 20, min_p = 0.0, presence_penalty = 1.5 }
+chat_template_kwargs = { enable_thinking = false }
+
+# Off unless a benchmark shows it helps. Adds an estimated 1.2 GiB of VRAM.
+[speculative]
+server_args = ["--spec-type", "draft-mtp", "--spec-draft-n-max", "2"]
