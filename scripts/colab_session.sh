@@ -4,6 +4,7 @@
 #   scripts/colab_session.sh start [options]   start a runtime and set it up (asks first)
 #   scripts/colab_session.sh setup [options]   set up again, or change settings
 #   scripts/colab_session.sh connect           open the tunnel; Ctrl+C closes it
+#   scripts/colab_session.sh run "COMMAND"     run a command in the project folder on the runtime
 #   scripts/colab_session.sh status            runtime, compute units and tunnel
 #   scripts/colab_session.sh stop              delete the runtime
 #
@@ -157,6 +158,11 @@ connect() {
   say "Delete it with: $0 stop"
 }
 
+run() {
+  (($# == 1)) || die "give one command in quotes, for example: $0 run 'tail build/run/server.log'"
+  vm_ssh root@colab-runtime "cd $REMOTE && $1"
+}
+
 status() {
   colab_cli sessions
   colab_cli usage || true
@@ -184,7 +190,7 @@ stop() {
 action="${1:-}"
 (($#)) && shift
 case "$action" in
-  start | setup | connect | status | stop) ;;
+  start | setup | connect | run | status | stop) ;;
   help | -h | --help) usage && exit 0 ;;
   *) usage >&2 && exit 2 ;;
 esac
@@ -194,8 +200,8 @@ load_settings
 if [[ "$action" == start || "$action" == setup ]]; then
   parse_options "$@"
   check_settings
-elif (($#)); then
+elif [[ "$action" != run ]] && (($#)); then
   die "$action takes no options"
 fi
-[[ "$action" == setup || "$action" == connect ]] && need_session
-"$action"
+[[ "$action" == setup || "$action" == connect || "$action" == run ]] && need_session
+if [[ "$action" == run ]]; then run "$@"; else "$action"; fi
