@@ -1,0 +1,38 @@
+# A 1 MB model in two files, for testing the scripts with a real llama-server on a CPU.
+
+alias = "stories260k"
+name = "Stories 260K"
+repo = "angt/test-split-model-stories260K"
+revision = "68c3ea2061e8c7688455fab07597dde0f4d7f0db"
+min_llama_cpp_build = 1
+
+[capabilities]
+max_context = 2048
+
+[[quantizations.F32]]
+path = "stories260K-f32-00001-of-00002.gguf"
+size = 1003168
+sha256 = "7b273e1dbfab11dc67dce479deb5923fef27c39cbf56a20b3a928a47b77dab3c"
+
+[[quantizations.F32]]
+path = "stories260K-f32-00002-of-00002.gguf"
+size = 182400
+sha256 = "50d019817c2626eb9e8a41f361ff5bfa538757e6f708a3076cd3356354a75694"
+
+[gpus.CPU]
+default_quantization = "F32"
+default_context = 1024
+
+[[gpus.CPU.presets]]
+quantization = "F32"
+context = 512
+max_output = 128
+
+[[gpus.CPU.presets]]
+quantization = "F32"
+context = 1024
+max_output = 256
+
+[profiles.coding]
+description = "Plain text"
+sampling = { temp = 0.5 }
