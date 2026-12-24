@@ -16,7 +16,7 @@ The model config and its loader exist; nothing has run on Colab yet. Keep this l
 - [x] 3. llama.cpp install script, pinned build
 - [x] 4. Model download, with optional Drive cache
 - [x] 5. Server start script: hardware detection, memory config, profiles
-- [ ] 6. Colab session script: start, connect, stop
+- [x] 6. Colab session script: start, connect, stop
 - [ ] First L4 run, only with the user's go-ahead
 - [x] 7. API smoke tests, including tool calling
 - [x] 8. Client configs: OpenCode, Crush, OpenAI SDK, curl
@@ -103,6 +103,8 @@ Files, sizes, SHA-256 values, sampling and flags are in `models/qwen4-35b-hereti
   `ssh -N -L 8080:127.0.0.1:8080 -o ProxyCommand="colab --config FILE ssh --proxy-mode" root@colab-runtime`
 - Never add `-s NAME` there: it creates a new runtime when the name is missing. Without it the CLI prints one line before the SSH stream, which OpenSSH ignores (tested with 9.6).
 - The CLI retries a failed allocation three times unless `COLAB_CLI_ASSIGN_RETRIES=0` is set, and shows an account block as a plain 503.
+- The CLI writes all code it runs, including `exec --env` values, to `~/.config/colab-cli/history`. Never pass the API key that way; `colab_session.sh` copies it over SSH.
+- Agents must not run `scripts/colab_session.sh start`. It refuses to run without a terminal, and that check must stay.
 - It cannot attach to a runtime opened from the browser. *Unverified:* that the runtime's SSH server allows port forwarding (other users describe it working), and how it behaves with long streams.
 - With this route the local base URL is `http://127.0.0.1:8080/v1`; SSH and the CLI's connection carry the traffic. Clients that call from someone else's server (possibly Janitor AI) could not reach it.
 
