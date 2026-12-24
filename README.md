@@ -1,0 +1,8 @@
+# Qwen Colab Inference
+
+Runs Qwen4-35B-A3B Uncensored Heretic v3 with llama.cpp on a Google Colab GPU and exposes it to local coding tools (OpenCode, Crush, OpenAI SDK) through a private OpenAI-compatible API.
+
+**Status:** planning. Nothing is implemented yet.
+
+- Full requirements: [docs/SPEC.md](docs/SPEC.md)
+- Instructions for coding agents: [AGENTS.md](AGENTS.md)
