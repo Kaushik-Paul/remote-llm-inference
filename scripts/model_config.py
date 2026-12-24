@@ -6,6 +6,7 @@ Run it directly to check a config: python3 scripts/model_config.py [alias]
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 import tomllib
@@ -13,12 +14,15 @@ from dataclasses import MISSING, dataclass, field, fields
 from pathlib import Path, PurePosixPath
 from typing import Any, get_args, get_origin, get_type_hints
 
-MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
+# LLM_MODELS_DIR lets the tests use their own configs.
+MODELS_DIR = Path(
+    os.environ.get("LLM_MODELS_DIR") or Path(__file__).resolve().parent.parent / "models"
+)
 
 # The server start script sets these, so a config must not.
 RESERVED_ARGS = {
     "-m", "--model", "-c", "--ctx-size", "-a", "--alias", "-np", "--parallel",
-    "--host", "--port", "--api-key", "--api-key-file", "--chat-template-kwargs",
+    "--host", "--port", "--api-key", "--api-key-file", "--chat-template-kwargs", "--fit", "-fit",
 }  # fmt: skip
 
 
@@ -55,6 +59,7 @@ class Gpu:
 @dataclass(frozen=True)
 class Profile:
     description: str
+    reasoning: bool = False  # the model thinks before it answers
     sampling: dict[str, float] = field(default_factory=dict)
     chat_template_kwargs: dict[str, Any] = field(default_factory=dict)
     server_args: list[str] = field(default_factory=list)
@@ -197,13 +202,22 @@ def _check(config: ModelConfig, alias: str) -> None:
         default = (settings.default_quantization, settings.default_context)
         require(default in seen, f"{where}: the default has no preset")
 
+    for name, profile in config.profiles.items():
+        known = config.capabilities.reasoning or not profile.reasoning
+        require(known, f"profiles.{name}: the model has no reasoning capability")
+
     arg_lists = [config.server_args]
     arg_lists += [p.server_args for g in config.gpus.values() for p in g.presets]
     arg_lists += [p.server_args for p in config.profiles.values()]
     arg_lists += [config.speculative.server_args] if config.speculative else []
-    for arg in (a for args in arg_lists for a in args):
-        reserved = arg.split("=")[0] in RESERVED_ARGS
-        require(not reserved, f"server_args: {arg} is set by the start script")
+    for args in arg_lists:
+        check_server_args(args)
+
+
+def check_server_args(args: list[str]) -> None:
+    for arg in args:
+        if arg.split("=")[0] in RESERVED_ARGS:
+            raise ConfigError(f"server_args: {arg} is set by the start script")
 
 
 def _summary(config: ModelConfig) -> str:

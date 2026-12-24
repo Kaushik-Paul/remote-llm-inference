@@ -15,7 +15,7 @@ The model config and its loader exist; nothing has run on Colab yet. Keep this l
 - [x] 2. Model config format, loader and the Qwen4 config
 - [x] 3. llama.cpp install script, pinned build
 - [x] 4. Model download, with optional Drive cache
-- [ ] 5. Server start script: hardware detection, memory config, profiles
+- [x] 5. Server start script: hardware detection, memory config, profiles
 - [ ] 6. Colab session script: start, connect, stop
 - [ ] First L4 run, only with the user's go-ahead
 - [ ] 7. API smoke tests, including tool calling
@@ -88,6 +88,7 @@ Files, sizes, SHA-256 values, sampling and flags are in `models/qwen4-35b-hereti
 - Pinned: v1.2.0, build `b13368`. It includes Qwen4 support (PR #33626, merged 2026-12-03).
 - Prebuilt Linux CUDA binaries are attached to the `b...` releases, not to `v...` ones. Use the CUDA 12.8 build plus its `cudart` archive. The only library missing from the archives is `libcuda.so.1`, which comes with the GPU driver. *Unverified:* that it runs on a Colab L4.
 - `--fit` is on by default and changes unset arguments to fit memory. Pass `--fit off`, so nothing is downgraded silently.
+- `--predict N` is only the default for requests without `max_tokens`; a request can ask for more (tested). The real cap is the output limit in the client configs.
 
 ### Colab terms
 - The FAQ bans, for all managed runtimes, "file hosting, media serving, or other web service offerings not related to interactive compute with Colab" and "connecting to remote proxies". Paid plans do not lift these.
@@ -113,5 +114,6 @@ Files, sizes, SHA-256 values, sampling and flags are in `models/qwen4-35b-hereti
 - Python 3.12, `uv`, type hints, `from __future__ import annotations`. Shell scripts use `set -euo pipefail`.
 - The notebook stays thin: settings in one cell, logic in `scripts/`.
 - Checks: `uv run pytest`, `uv run ruff check .` and `uv run ruff format .`. Dependencies are in `pyproject.toml`, which replaces the spec's `requirements.txt`.
+- `tests/test_start_server.py` also runs a real llama-server if the CPU build and a 1 MB test model are there. Get them once with `scripts/install_llama_cpp.sh --cpu` and `LLM_MODELS_DIR=tests/models python3 scripts/download_model.py stories260k --without-gpu`.
 - Scripts that run on the VM use only the standard library where practical.
 - Keep it simple: no extra services or layers unless the spec needs them.
