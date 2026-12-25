@@ -9,14 +9,14 @@ Run an open-weight GGUF model with llama.cpp on a Google Colab L4 and use it fro
 
 ## Status
 
-All scripts are written and tested locally. The next step is the first L4 run, with the checklist in `README.md`. Nothing has run on Colab yet. Keep this list current in every PR. Details are in the plan.
+All scripts are written and tested locally. The next step is the first L4 run, with the checklist in `README.md`. The first `start` got no runtime (2026-12-25), so it continues with `adopt`. Nothing has run on Colab yet. Keep this list current in every PR. Details are in the plan.
 
 - [x] 1. Research and plan (`docs/PLAN.md`), including the Colab terms decision
 - [x] 2. Model config format, loader and the Qwen4 config
 - [x] 3. llama.cpp install script, pinned build
 - [x] 4. Model download, with optional Drive cache
 - [x] 5. Server start script: hardware detection, memory config, profiles
-- [x] 6. Colab session script: start, connect, stop
+- [x] 6. Colab session script: start, adopt, connect, stop
 - [ ] First L4 run, only with the user's go-ahead
 - [x] 7. API smoke tests, including tool calling
 - [x] 8. Client configs: OpenCode, Crush, OpenAI SDK, curl
@@ -103,14 +103,17 @@ Files, sizes, SHA-256 values, sampling and flags are in `models/qwen4-35b-hereti
   `ssh -N -L 8080:127.0.0.1:8080 -o ProxyCommand="colab --config FILE ssh --proxy-mode" root@colab-runtime`
 - Never add `-s NAME` there: it creates a new runtime when the name is missing. Without it the CLI prints one line before the SSH stream, which OpenSSH ignores (tested with 9.6).
 - The CLI retries a failed allocation three times unless `COLAB_CLI_ASSIGN_RETRIES=0` is set, and shows an account block as a plain 503.
+- `start` failed on 2026-12-25 with a 503 after 30 s, and the browser gave the same account an L4 a few minutes later. This is a known open problem with CLI 0.8.1 (google-colab-cli #282, #273, #292), with no confirmed cause or fix. One blocked user reported an instant 503 with `"outcome": 5` instead; `~/.config/colab-cli/colab.log` shows the response.
 - The CLI writes all code it runs, including `exec --env` values, to `~/.config/colab-cli/history`. Never pass the API key that way; `colab_session.sh` copies it over SSH.
-- Agents must not run `scripts/colab_session.sh start`. It refuses to run without a terminal, and that check must stay.
-- It cannot attach to a runtime opened from the browser. *Unverified:* that the runtime's SSH server allows port forwarding (other users describe it working), and how it behaves with long streams.
+- Agents must not run `scripts/colab_session.sh start` or `adopt`. Both refuse to run without a terminal, and that check must stay.
+- The CLI has no command to attach to a runtime opened in the browser, but it fills in the token and address of any session record whose `endpoint` is in the account's runtime list (checked with 0.8.1 on a real runtime). `colab_session.sh adopt` relies on this. *Unverified:* that such a runtime accepts SSH.
+- The user chose `adopt` on 2026-12-25, knowing that Google has not answered whether it is allowed ([discussion #49](https://github.com/googlecolab/google-colab-cli/discussions/49)).
+- *Unverified:* that the runtime's SSH server allows port forwarding (other users describe it working), and how it behaves with long streams.
 - With this route the local base URL is `http://127.0.0.1:8080/v1`; SSH and the CLI's connection carry the traffic. Clients that call from someone else's server (possibly Janitor AI) could not reach it.
 
 ### Local machine
 - OpenCode v2.6.7 is installed with an existing config in `~/.config/opencode/`. That file uses the old `provider` form and an `enabled_providers` list, so `colab` must be added to the list too. Crush is not installed; its config was tested with v1.2.0 from a temp folder. Python 3.12, `uv` and `gh` are available.
-- This project is standalone. Don't reuse code from, or depend on, the user's other Colab projects (they run on a T4). Only ever stop a Colab runtime that this project started.
+- This project is standalone. Don't reuse code from, or depend on, the user's other Colab projects (they run on a T4). Only ever stop a Colab runtime that this project started or that the user adopted for it.
 
 ## Conventions
 
