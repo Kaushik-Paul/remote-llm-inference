@@ -100,13 +100,14 @@ Files, sizes, SHA-256 values, sampling and flags are in `models/qwen4-35b-hereti
 ### Connectivity
 - Google's own CLI, `google-colab-cli` (command `colab`, 0.8.1 checked), has `colab ssh`, which can act as an OpenSSH `ProxyCommand` (`--proxy-mode`). It accepts ed25519 and ecdsa keys, not RSA.
 - We use local port forwarding, with llama-server bound to `127.0.0.1` on the VM and nothing exposed publicly:
-  `ssh -N -L 8080:127.0.0.1:8080 -o ProxyCommand="colab --config FILE ssh --proxy-mode" root@colab-runtime`
+  `ssh -N -L 8080:127.0.0.1:8090 -o ProxyCommand="colab --config FILE ssh --proxy-mode" root@colab-runtime`
+- On the VM the server uses port 8090, because Colab's own web server has 8080 on every runtime. Locally the tunnel stays on 8080.
 - Never add `-s NAME` there: it creates a new runtime when the name is missing. Without it the CLI prints one line before the SSH stream, which OpenSSH ignores (tested with 9.6).
 - The CLI retries a failed allocation three times unless `COLAB_CLI_ASSIGN_RETRIES=0` is set, and shows an account block as a plain 503.
 - `start` failed on 2026-12-25 with a 503 after 30 s, and the browser gave the same account an L4 a few minutes later. This is a known open problem with CLI 0.8.1 (google-colab-cli #282, #273, #292), with no confirmed cause or fix. One blocked user reported an instant 503 with `"outcome": 5` instead; `~/.config/colab-cli/colab.log` shows the response.
 - The CLI writes all code it runs, including `exec --env` values, to `~/.config/colab-cli/history`. Never pass the API key that way; `colab_session.sh` copies it over SSH.
 - Agents must not run `scripts/colab_session.sh start` or `adopt`. Both refuse to run without a terminal, and that check must stay.
-- The CLI has no command to attach to a runtime opened in the browser, but it fills in the token and address of any session record whose `endpoint` is in the account's runtime list (checked with 0.8.1 on a real runtime). `colab_session.sh adopt` relies on this. *Unverified:* that such a runtime accepts SSH.
+- The CLI has no command to attach to a runtime opened in the browser, but it fills in the token and address of any session record whose `endpoint` is in the account's runtime list (checked with 0.8.1 on a real runtime). `colab_session.sh adopt` relies on this. Such a runtime accepts SSH (measured on 2026-12-25).
 - The user chose `adopt` on 2026-12-25, knowing that Google has not answered whether it is allowed ([discussion #49](https://github.com/googlecolab/google-colab-cli/discussions/49)).
 - *Unverified:* that the runtime's SSH server allows port forwarding (other users describe it working), and how it behaves with long streams.
 - With this route the local base URL is `http://127.0.0.1:8080/v1`; SSH and the CLI's connection carry the traffic. Clients that call from someone else's server (possibly Janitor AI) could not reach it.

@@ -12,6 +12,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import start_server
+
 KEY_FILE = Path(__file__).resolve().parent.parent / "api_key"
 
 
@@ -72,7 +74,10 @@ class Api:
 
 
 def add_connection_options(parser: argparse.ArgumentParser) -> None:
-    default = os.environ.get("LLM_BASE_URL", "http://127.0.0.1:8080/v1")
+    """By default, use the server on this machine, or the SSH tunnel if there is none."""
+    state = start_server.read_state()
+    port = state["port"] if state else 8080
+    default = os.environ.get("LLM_BASE_URL") or f"http://127.0.0.1:{port}/v1"
     parser.add_argument("--base-url", default=default)
 
 

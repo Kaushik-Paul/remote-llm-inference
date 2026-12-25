@@ -34,6 +34,7 @@ LLAMA_DIR = BUILD_DIR / "llama.cpp" / "current"
 RUN_DIR = Path(os.environ.get("LLM_RUN_DIR") or BUILD_DIR / "run")
 STATE = RUN_DIR / "server.json"
 LOG = RUN_DIR / "server.log"
+PORT = 8090  # not 8080: Colab's own web server uses that on every runtime
 OUT_OF_MEMORY = re.compile(r"out of memory|(failed|unable) to allocate", re.IGNORECASE)
 
 
@@ -335,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--speculative", action="store_true", help="turn on speculative decoding")
     run.add_argument("--extra-args", default="", help='more flags: --extra-args="--n-cpu-moe 4"')
     run.add_argument("--gpu", help="use the presets of this GPU type instead of the detected one")
-    run.add_argument("--port", type=int, default=8080)
+    run.add_argument("--port", type=int, default=PORT)
     run.add_argument("--api-key-file", type=Path, default=BUILD_DIR.parent / "api_key")
     run.add_argument("--weights", type=Path, default=WEIGHTS_DIR)
     run.add_argument("--llama-dir", type=Path, default=LLAMA_DIR)

@@ -7,7 +7,7 @@ Researched on 2026-12-24. No Colab runtime was started. Numbers are labelled **c
 The user chose this route on 2026-12-24, knowing the risk below.
 
 ```
-OpenCode -> 127.0.0.1:8080 -> ssh -L -> colab ssh --proxy-mode -> llama-server on the VM's 127.0.0.1:8080
+OpenCode -> 127.0.0.1:8080 -> ssh -L -> colab ssh --proxy-mode -> llama-server on the VM's 127.0.0.1:8090
 ```
 
 Nothing is exposed publicly. SSH and the CLI's TLS WebSocket carry the traffic, and the API key is still required.
