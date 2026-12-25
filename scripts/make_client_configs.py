@@ -3,7 +3,7 @@
     python3 scripts/make_client_configs.py ALIAS [--context N] [--profile NAME]
 
 The files go to build/clients. Nothing outside this project is read or changed; merge the
-"colab" entry into your own config by hand. The API key is read from LLM_API_KEY.
+"colab" entry into your own config by hand. OpenCode reads the API key from a file, Crush from LLM_API_KEY.
 """
 
 from __future__ import annotations
@@ -48,7 +48,8 @@ def opencode(config: ModelConfig, preset: Preset, profile: str, base_url: str) -
         model["variants"] = variants
     options = {
         "baseURL": base_url,
-        "apiKey": "{env:LLM_API_KEY}",
+        # Not {env:...}: OpenCode's background service does not see variables set later.
+        "apiKey": "{file:~/.config/opencode/keys/colab}",
         # A long prompt can take a while before the first token arrives.
         "timeout": 60 * MINUTE,
         "headerTimeout": 15 * MINUTE,
@@ -135,9 +136,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"""
 OpenCode: copy the "{PROVIDER}" entry into "provider" in ~/.config/opencode/opencode.json.
   If that file has an "enabled_providers" list, add "{PROVIDER}" to it as well.
+  Save the API key in ~/.config/opencode/keys/{PROVIDER} (see the README).
   Then: opencode run --model {PROVIDER}/{config.alias} "Say hello"
 Crush: copy the "{PROVIDER}" entry into "providers" in ~/.config/crush/crush.json.
-Both read the API key from the environment variable LLM_API_KEY.""")
+  It reads the API key from the environment variable LLM_API_KEY.""")
     return 0
 
 

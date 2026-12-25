@@ -2,7 +2,7 @@
 
 Runs an open-weight GGUF model with llama.cpp on a Google Colab GPU and gives your local coding tools (OpenCode, Crush, OpenAI SDK) a private OpenAI-compatible API. Each model is one config file, so models can be swapped without code changes. The first is Qwen4-35B-A3B Uncensored Heretic v3.
 
-**Status:** works on a Colab L4 at 32K and 64K context, with all API tests passing (2026-12-25). Not tested on Colab yet: OpenCode, Crush, the `chat` profile, MTP and 128K. Those steps are in the [first run checklist](#first-run-checklist).
+**Status:** works on a Colab L4 at 32K and 64K context, with all API tests passing (2026-12-25). OpenCode answers through the tunnel. Not tested on Colab yet: a real coding task, Crush, the `chat` profile, MTP and 128K. Those steps are in the [first run checklist](#first-run-checklist).
 
 ## Before you start
 
@@ -52,18 +52,23 @@ scripts/colab_session.sh setup --speculative       # MTP speculative decoding
 
 ## Connect your tools
 
-`start` and `setup` write configs for the running settings to `build/clients/`. Examples for the defaults are in `clients/`. Both tools read the key from `LLM_API_KEY`.
+`start` and `setup` write configs for the running settings to `build/clients/`. Examples for the defaults are in `clients/`.
 
 **OpenCode**
 1. Copy the `colab` entry from `build/clients/opencode.example.json` into `provider` in `~/.config/opencode/opencode.json`. Leave your other providers as they are.
 2. If that file has an `enabled_providers` list, add `"colab"` to it. Otherwise OpenCode says "Model unavailable".
-3. Test it:
+3. Save the key where the config expects it. An environment variable is not enough, because OpenCode's background service does not see it. Repeat this if the key in `.env` changes.
+   ```
+   mkdir -p ~/.config/opencode/keys
+   (umask 077 && sed -n 's/^LLM_API_KEY=//p' .env | tr -d '\n' > ~/.config/opencode/keys/colab)
+   ```
+4. Test it with the tunnel open:
    ```
    opencode run --model colab/qwen4-35b-heretic "Say hello"
    ```
    Add `#low`, `#high`, `#xhigh` or `#off` to the model to choose how much it thinks.
 
-**Crush:** copy the `colab` entry from `build/clients/crush.example.json` into `providers` in `~/.config/crush/crush.json`.
+**Crush:** copy the `colab` entry from `build/clients/crush.example.json` into `providers` in `~/.config/crush/crush.json`. It reads the key from `LLM_API_KEY`.
 
 **Anything else that speaks the OpenAI API:** base URL `http://127.0.0.1:8080/v1`, model `qwen4-35b-heretic`, and your key. See `clients/openai_client.py` and `clients/curl_examples.sh`.
 
