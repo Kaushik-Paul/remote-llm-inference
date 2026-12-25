@@ -30,7 +30,7 @@ You need:
 
 If the tunnel breaks, for example after your computer slept, run `start` again. It keeps the runtime and only reopens the tunnel. `disconnect` closes the tunnel and keeps the runtime.
 
-`status` shows the GPU and whether the runtime has standard or high RAM. For this project's runtime it also shows how much GPU memory, RAM and disk is used. Without an open tunnel it makes one short SSH connection for that.
+`status` shows every runtime on your account: the GPU, standard or high RAM, and how much GPU memory, RAM and disk is used. With the tunnel open it also shows the running model and its context.
 
 Short names for `~/.zshrc` or `~/.bashrc`, with the path of your copy:
 
