@@ -115,7 +115,7 @@ Files, sizes, SHA-256 values, sampling and flags are in `models/qwen4-35b-hereti
 - With this route the local base URL is `http://127.0.0.1:8080/v1`; SSH and the CLI's connection carry the traffic. Clients that call from someone else's server (possibly Janitor AI) could not reach it.
 
 ### Local machine
-- OpenCode v2.6.7 is installed with an existing config in `~/.config/opencode/`. That file uses the old `provider` form and an `enabled_providers` list, so `colab` must be added to the list too. Crush is not installed; its config was tested with v1.2.0 from a temp folder. Python 3.12, `uv` and `gh` are available.
+- OpenCode v2.6.7 is installed with an existing config in `~/.config/opencode/`. That file uses the old `provider` form and an `enabled_providers` list, so `colab` must be added to the list too; at the user's request it was added on 2026-12-25 with 64K limits (a backup is next to the file). OpenCode runs a background service that does not see variables exported later, so its key is in `~/.config/opencode/keys/colab`, a copy of the one in `.env`. Crush is not installed; its config was tested with v1.2.0 from a temp folder. Python 3.12, `uv` and `gh` are available.
 - This project is standalone. Don't reuse code from, or depend on, the user's other Colab projects (they run on a T4). Only ever stop a Colab runtime that this project started or that the user adopted for it.
 
 ## Conventions
