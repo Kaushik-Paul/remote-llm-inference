@@ -241,28 +241,15 @@ run() {
   vm_ssh root@colab-runtime "cd $REMOTE && $1"
 }
 
-# Turns the colab tool's session lines into "Runtime: T4, standard RAM (ID)". Other lines stay.
-describe_runtimes() {
-  sed -E \
-    -e 's/^\[([^]]*)\] ([^ ]+) \| Hardware: ([^ ]+) \| Shape: ([^ ]+)( \|.*)?$/Runtime: \3, \4 RAM (\2) [\1]/' \
-    -e '/^Runtime: /{s/, Standard RAM/, standard RAM/;s/, High-RAM RAM/, high RAM/;}' \
-    -e 's/^(Runtime: L4), standard RAM/\1, high RAM (the only size for an L4)/' \
-    -e '/^Runtime: /{s/ \[\?\]$/, not used by this project/;s/ \[[^]]*\]$//;}'
-}
-
-# Asks the runtime itself. It shares the tunnel's connection, or opens a short one without it.
-runtime_usage() {
-  local code=0
-  WRAPPER="timeout 30" vm_ssh -o BatchMode=yes root@colab-runtime \
-    "cd $REMOTE && python3 scripts/start_server.py status" </dev/null || code=$?
-  # 1 means that the server is not running; the memory and disk lines are still there.
-  ((code <= 1)) || echo "Memory and disk: the runtime did not answer. Try '$0 connect', or '$0 setup' if it was never set up"
-}
-
 status() {
-  colab_cli sessions | describe_runtimes
-  if has_session; then
-    runtime_usage
+  local python
+  python="$(sed -n '1s/^#!//p' "$(command -v colab)")" # it can import the colab tool
+  # shellcheck disable=SC2086 # it can be "/usr/bin/env python3"
+  $python "$ROOT/scripts/runtime_usage.py" "$SESSIONS" || colab_cli sessions
+  # Only through an open tunnel: the status never opens a connection by itself.
+  if has_session && ssh -o "ControlPath=$TUNNEL" -O check root@colab-runtime 2>/dev/null; then
+    WRAPPER="timeout 30" vm_ssh root@colab-runtime "cd $REMOTE && python3 scripts/start_server.py status" \
+      </dev/null | grep -vE '^(GPU|CUDA|GPU memory|RAM|Disk):' || true
   fi
   colab_cli usage || true
   if has_session && [[ -f "$STATE/started" ]]; then
