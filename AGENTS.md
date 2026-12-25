@@ -9,7 +9,7 @@ Run an open-weight GGUF model with llama.cpp on a Google Colab L4 and use it fro
 
 ## Status
 
-All scripts are written and tested locally. The next step is the first L4 run, with the checklist in `README.md`. The first `start` got no runtime (2026-12-25), so it continues with `adopt`. Nothing has run on Colab yet. Keep this list current in every PR. Details are in the plan.
+All scripts are written. The first L4 run is in progress with the checklist in `README.md`: on 2026-12-25 `start` got no runtime, but `adopt`, setup, the tunnel and all API tests passed at 32K and 64K. Still open: OpenCode with a real task (step 5) and comparing settings (step 7). Keep this list current in every PR. Details are in the plan.
 
 - [x] 1. Research and plan (`docs/PLAN.md`), including the Colab terms decision
 - [x] 2. Model config format, loader and the Qwen4 config
@@ -24,7 +24,7 @@ All scripts are written and tested locally. The next step is the first L4 run, w
 - [x] 10. Benchmark utility
 - [x] 11. README: setup, limits, Colab-side acceptance steps
 
-The user said on 2026-12-24 to do all steps without stopping after each one. The first L4 run still needs their go-ahead.
+The user said on 2026-12-24 to do all steps without stopping after each one. They started the first L4 run themselves on 2026-12-25.
 
 Each item is one PR or a few small ones. Reorder or split them if the plan calls for it.
 
@@ -81,13 +81,14 @@ Files, sizes, SHA-256 values, sampling and flags are in `models/qwen4-35b-hereti
 ### GPU
 - **Target the L4 (24 GB).** The UD-IQ4_XS main file alone is 20.5 GB (19.1 GiB), so it cannot fit in a T4's 16 GB.
 - The n-gram table (11.5 GB) stays in the memory-mapped file by default (`--lazy-mode auto`). Never pass `--no-mmap`.
-- Calculated, not measured: UD-IQ4_XS at 32K context needs about 20 GiB of VRAM, so no CPU offload. 64K needs about 20.4 GiB and should fit too.
-- 32K is the default. The user wants 64K tried as well (2026-12-24), so the first L4 run tests both. Changing the default is one line, `default_context`.
+- Measured on 2026-12-25 with UD-IQ4_XS: 20,392 MiB in use at 32K and 21,200 MiB at 64K with a 60,000-token prompt, of 23,034 MiB. That is 340-350 MiB above the calculated values. No CPU offload needed.
+- Measured speed: 49-56 tokens/s for replies, about 2,300 tokens/s for long prompts. The first load took 65 s, a restart 7 s.
+- 32K is the default. 64K passed the same tests on 2026-12-25. Changing the default is one line, `default_context`.
 - T4 is only an optional fallback, with a smaller quantization or CPU expert offload. Build and test for L4 first.
 
 ### llama.cpp
 - Pinned: v1.2.0, build `b13368`. It includes Qwen4 support (PR #33626, merged 2026-12-03).
-- Prebuilt Linux CUDA binaries are attached to the `b...` releases, not to `v...` ones. Use the CUDA 12.8 build plus its `cudart` archive. The only library missing from the archives is `libcuda.so.1`, which comes with the GPU driver. *Unverified:* that it runs on a Colab L4.
+- Prebuilt Linux CUDA binaries are attached to the `b...` releases, not to `v...` ones. Use the CUDA 12.8 build plus its `cudart` archive. The only library missing from the archives is `libcuda.so.1`, which comes with the GPU driver. It runs on a Colab L4 (driver 580.82.07, 2026-12-25).
 - `--fit` is on by default and changes unset arguments to fit memory. Pass `--fit off`, so nothing is downgraded silently.
 - `--predict N` is only the default for requests without `max_tokens`; a request can ask for more (tested). The real cap is the output limit in the client configs.
 
@@ -109,7 +110,8 @@ Files, sizes, SHA-256 values, sampling and flags are in `models/qwen4-35b-hereti
 - Agents must not run `scripts/colab_session.sh start` or `adopt`. Both refuse to run without a terminal, and that check must stay.
 - The CLI has no command to attach to a runtime opened in the browser, but it fills in the token and address of any session record whose `endpoint` is in the account's runtime list (checked with 0.8.1 on a real runtime). `colab_session.sh adopt` relies on this. Such a runtime accepts SSH (measured on 2026-12-25).
 - The user chose `adopt` on 2026-12-25, knowing that Google has not answered whether it is allowed ([discussion #49](https://github.com/googlecolab/google-colab-cli/discussions/49)).
-- *Unverified:* that the runtime's SSH server allows port forwarding (other users describe it working), and how it behaves with long streams.
+- Port forwarding works, also for a 145 s stream (longest gap 0.2 s). The runtime accepts one SSH connection at a time, so `setup` and `run` fail with HTTP 429 while the tunnel is open.
+- `colab exec` can time out while it starts a kernel (google-colab-cli #285). Running `setup` again fixed it.
 - With this route the local base URL is `http://127.0.0.1:8080/v1`; SSH and the CLI's connection carry the traffic. Clients that call from someone else's server (possibly Janitor AI) could not reach it.
 
 ### Local machine
