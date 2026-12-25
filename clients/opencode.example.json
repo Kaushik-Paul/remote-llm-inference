@@ -18,8 +18,8 @@
           "reasoning": true,
           "temperature": false,
           "limit": {
-            "context": 32768,
-            "output": 8192
+            "context": 65536,
+            "output": 16384
           },
           "interleaved": {
             "field": "reasoning_content"

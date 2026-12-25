@@ -119,7 +119,7 @@ def test_dry_run_on_an_l4(l4, capsys: pytest.CaptureFixture[str]):
     assert start_server.main(["start", "qwen4-35b-heretic", "--dry-run"]) == 0
     output = capsys.readouterr().out
     assert "NVIDIA L4, 22600 of 23034 MiB" in output
-    assert "Context: 32768" in output
+    assert "Context: 65536" in output
 
 
 def fake_weights(base: Path, alias: str, models: Path) -> None:
