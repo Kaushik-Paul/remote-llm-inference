@@ -6,7 +6,7 @@
       "name": "Google Colab",
       "options": {
         "baseURL": "http://127.0.0.1:8080/v1",
-        "apiKey": "{env:LLM_API_KEY}",
+        "apiKey": "{file:~/.config/opencode/keys/colab}",
         "timeout": 3600000,
         "headerTimeout": 900000,
         "chunkTimeout": 900000

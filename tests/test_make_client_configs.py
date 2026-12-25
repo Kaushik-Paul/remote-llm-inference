@@ -53,7 +53,7 @@ def test_no_key_ends_up_in_a_config(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert make_client_configs.main(["qwen4-35b-heretic", "--output", str(tmp_path)]) == 0
     for path in tmp_path.iterdir():
         assert "secret-key" not in path.read_text()
-        assert "LLM_API_KEY" in path.read_text()
+        assert "LLM_API_KEY" in path.read_text() or "{file:" in path.read_text()
 
 
 def test_curl_examples():
