@@ -76,6 +76,9 @@ def test_detects_the_gpu(l4):
     assert hardware.gpu == "NVIDIA L4"
     assert (hardware.vram_total_mib, hardware.vram_free_mib) == (23034, 22600)
     assert (hardware.cuda, hardware.compute_capability) == ("13.0", "8.9")
+    assert "GPU memory: 0.4 of 22.5 GiB used (2%), 22.1 GiB free" in hardware.describe()
+    assert 0 < hardware.ram_available_gib < hardware.ram_total_gib
+    assert 0 < hardware.disk_free_gib < hardware.disk_total_gib
 
 
 @pytest.mark.parametrize(
@@ -118,7 +121,7 @@ def test_extra_args_cannot_open_the_server_up():
 def test_dry_run_on_an_l4(l4, capsys: pytest.CaptureFixture[str]):
     assert start_server.main(["start", "qwen4-35b-heretic", "--dry-run"]) == 0
     output = capsys.readouterr().out
-    assert "NVIDIA L4, 22600 of 23034 MiB" in output
+    assert "GPU: NVIDIA L4\n" in output
     assert "Context: 65536" in output
 
 

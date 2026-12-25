@@ -42,6 +42,11 @@ class ServerError(RuntimeError):
     pass
 
 
+def usage(total: float, free: float) -> str:
+    used = total - free
+    return f"{used:.1f} of {total:.1f} GiB used ({used / total:.0%}), {free:.1f} GiB free"
+
+
 @dataclass(frozen=True)
 class Hardware:
     gpu: str  # the full name, or "CPU"
@@ -50,28 +55,36 @@ class Hardware:
     driver: str
     cuda: str
     compute_capability: str
+    ram_total_gib: float
     ram_available_gib: float
+    disk_total_gib: float
     disk_free_gib: float
 
     def describe(self) -> str:
         lines = [f"GPU: {self.gpu}"]
         if self.vram_total_mib:
-            lines[0] += f", {self.vram_free_mib} of {self.vram_total_mib} MiB VRAM free"
             lines.append(
                 f"CUDA: {self.cuda}, driver {self.driver}, "
                 f"compute capability {self.compute_capability}"
             )
-        lines.append(f"RAM available: {self.ram_available_gib:.1f} GiB")
-        lines.append(f"Disk free: {self.disk_free_gib:.1f} GiB")
+            total, free = self.vram_total_mib / 1024, self.vram_free_mib / 1024
+            lines.append(f"GPU memory: {usage(total, free)}")
+        # Available RAM includes the file cache, so a memory-mapped model file is not "used".
+        lines.append(f"RAM: {usage(self.ram_total_gib, self.ram_available_gib)}")
+        lines.append(f"Disk: {usage(self.disk_total_gib, self.disk_free_gib)}")
         return "\n".join(lines)
 
 
 def detect_hardware() -> Hardware:
     meminfo = Path("/proc/meminfo").read_text()
-    ram = int(re.search(r"MemAvailable:\s+(\d+)", meminfo)[1]) / 1024**2
-    disk = shutil.disk_usage(BUILD_DIR.parent).free / 1024**3
+    ram = [
+        int(re.search(rf"{field}:\s+(\d+)", meminfo)[1]) / 1024**2
+        for field in ("MemTotal", "MemAvailable")
+    ]
+    space = shutil.disk_usage(BUILD_DIR.parent)
+    disk = [space.total / 1024**3, space.free / 1024**3]
     if not shutil.which("nvidia-smi"):
-        return Hardware("CPU", 0, 0, "", "", "", ram, disk)
+        return Hardware("CPU", 0, 0, "", "", "", *ram, *disk)
     query = "name,memory.total,memory.free,driver_version,compute_cap"
     command = ["nvidia-smi", f"--query-gpu={query}", "--format=csv,noheader,nounits"]
     try:
@@ -80,7 +93,7 @@ def detect_hardware() -> Hardware:
         overview = subprocess.run(["nvidia-smi"], capture_output=True, text=True, check=True)
         cuda = re.search(r"CUDA Version:\s*([\d.]+)", overview.stdout)
         cuda_version = cuda[1] if cuda else "unknown"
-        return Hardware(name, int(total), int(free), driver, cuda_version, capability, ram, disk)
+        return Hardware(name, int(total), int(free), driver, cuda_version, capability, *ram, *disk)
     except (subprocess.CalledProcessError, IndexError, ValueError) as error:
         raise ServerError(f"nvidia-smi does not report a usable GPU: {error}") from error
 
@@ -313,6 +326,7 @@ def status() -> int:
     state = read_state()
     if not state:
         print("The server is not running.")
+        print(detect_hardware().describe())
         return 1
     health = "ready" if is_healthy(state["port"]) else "not answering"
     minutes = (time.time() - state["started"]) / 60
