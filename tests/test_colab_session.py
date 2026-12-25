@@ -29,12 +29,16 @@ if action == "sessions":
         sessions.write_text("{}")
         print("[colab] No active sessions found on server.")
     else:
-        print(f"[llm] {server.read_text()}")
+        for line in server.read_text().splitlines():
+            endpoint, gpu = line.split()
+            known = sessions.exists() and endpoint in sessions.read_text()
+            name = "llm" if known else "?"
+            print(f"[{name}] {endpoint} | Hardware: {gpu} | Shape: Standard | Variant: GPU")
 elif action == "new":
     if (box / "refuse").exists():
         sys.exit("[colab] Backend returned HTTP 503 while allocating L4.")
-    server.write_text("gpu-l4")
-    sessions.write_text('{"llm": {}}')
+    server.write_text("gpu-l4-new L4")
+    sessions.write_text('{"llm": {"endpoint": "gpu-l4-new"}}')
 elif action == "stop":
     server.unlink()
     sessions.write_text("{}")
@@ -172,11 +176,46 @@ def test_a_refused_start_is_not_repeated(box: Box):
 
 
 def test_only_one_runtime_at_a_time(box: Box):
-    (box.path / "server").write_text("a T4 from another project")
+    (box.path / "server").write_text("gpu-t4-other T4")
     code, output = box.run("start", answer="y")
     assert code == 1
     assert "already has a runtime" in output
     assert box.calls("new") == []
+
+
+def test_adopt_uses_the_runtime_from_the_browser(box: Box):
+    (box.path / "server").write_text("gpu-l4-s-browser L4")
+    code, output = box.run("adopt", "--context", "65536", answer="y")
+    assert code == 0, output
+    assert box.calls("new") == []
+    path = Path(box.calls("sessions")[0]["args"][1])
+    assert json.loads(path.read_text())["llm"]["endpoint"] == "gpu-l4-s-browser"
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert box.settings()["LLM_CONTEXT"] == "65536"
+    assert box.run("connect")[0] == 0
+    assert box.run("stop")[0] == 0
+    assert not (box.path / "server").exists()
+
+
+@pytest.mark.parametrize(
+    ("server", "answer", "message"),
+    [
+        (None, "y", "has no runtime"),
+        ("gpu-t4-other T4", "y", "has T4, not L4"),
+        ("gpu-l4-a L4\ngpu-l4-b L4", "y", "several runtimes"),
+        ("gpu-l4-a L4", "n", "nothing was changed"),
+        ("gpu-l4-a L4", None, "needs a person at a terminal"),
+    ],
+)
+def test_adopt_leaves_other_runtimes_alone(box: Box, server, answer, message):
+    if server:
+        (box.path / "server").write_text(server)
+    code, output = box.run("adopt", answer=answer)
+    assert code == 1
+    assert message in output
+    assert box.calls("exec") == []
+    box.run("stop")
+    assert box.calls("stop") == []
 
 
 def test_wrong_settings_fail_before_anything_starts(box: Box):

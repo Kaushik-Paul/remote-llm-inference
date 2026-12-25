@@ -24,7 +24,7 @@ Four users who reached their own LLM on Colab over SSH reported "suspected abusi
 These avoid the behaviour those users reported. They are not a way around detection: never rename processes, disguise traffic, or hide what the runtime does.
 
 1. The user starts every runtime by hand. Agents, schedulers and scripts never start one unasked.
-2. One start attempt. Set `COLAB_CLI_ASSIGN_RETRIES=0`, because the CLI otherwise retries a 503 three times by itself. After a failure, stop and open Colab in the browser: the CLI reports a block as an ordinary 503.
+2. One start attempt. Set `COLAB_CLI_ASSIGN_RETRIES=0`, because the CLI otherwise retries a 503 three times by itself. After a failure, stop and open Colab in the browser: the CLI reports a block as an ordinary 503. If the browser works, the user can connect to an L4 there and run `colab_session.sh adopt` (chosen on 2026-12-25; Google has not said whether this is allowed, see [discussion #49](https://github.com/googlecolab/google-colab-cli/discussions/49)).
 3. One runtime at a time, stopped with `colab stop` at the end of the session.
 4. No automatic reconnect, no keep-alive. If the runtime idles out, it is gone.
 5. Never use `-s NAME` with `--proxy-mode`: it creates a runtime when the name is missing. Without `-s` it only uses an existing one. A separate `--config` file keeps this project's session apart from the user's other Colab projects.
@@ -78,7 +78,7 @@ Tested locally against a mock server with isolated config folders:
 Its schema has a `llamacpp` provider type with `base_url` and `api_key`. Not tested: Crush is not installed.
 
 ## Changes from the spec
-- **Notebook:** it must run with `colab exec -f`, because SSH only reaches runtimes started by the CLI, and opening those in the browser is reported broken ([#24](https://github.com/googlecolab/google-colab-cli/issues/24)). It will still open in the browser, but without the local API.
+- **Notebook:** it must run with `colab exec -f`, because SSH only reaches runtimes in the CLI's session file (started by it, or added with `adopt`), and opening those in the browser is reported broken ([#24](https://github.com/googlecolab/google-colab-cli/issues/24)). It will still open in the browser, but without the local API.
 - **API key:** the CLI cannot read Colab Secrets ([#157](https://github.com/googlecolab/google-colab-cli/issues/157)). The key is generated into the local `.env` and copied to a private file on the VM.
 - **Drive cache:** optional and off by default. `colab drivemount` is reported to time out ([#113](https://github.com/googlecolab/google-colab-cli/issues/113)), and it needs 32 GB of Drive space. The default is a direct Hugging Face download.
 - **File names:** the API tests are `scripts/smoke_test.py`, so the notebook can run them without pytest. `pyproject.toml` replaces `requirements.txt`. The notebook has all 14 sections, but server start and memory settings share a cell.
