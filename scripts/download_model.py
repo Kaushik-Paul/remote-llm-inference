@@ -25,15 +25,24 @@ from pathlib import Path
 from model_config import ConfigError, ModelConfig, ModelFile, load_model
 
 WEIGHTS_DIR = Path(__file__).resolve().parent.parent / "build" / "weights"
+TOKEN_FILE = Path(__file__).resolve().parent.parent / "hf_token"
 HUB_URL = os.environ.get("HF_ENDPOINT", "https://huggingface.co")
 CHUNK = 64 * 1024 * 1024
 BLOCK = 1024 * 1024
-CONNECTIONS = 16  # measured on Colab: 8 gave 240 MB/s, 16 gave 277, 32 gave 264
+CONNECTIONS = 16  # measured on Colab with hashing: 8 gave 240 MB/s, 16 gave 277, 32 gave 264
 TRIES = 4
 
 
 class DownloadError(RuntimeError):
     pass
+
+
+def hub_token() -> str:
+    """The optional Hugging Face token: from the environment, or the file setup copies here."""
+    token = os.environ.get("HF_TOKEN", "")
+    if not token and TOKEN_FILE.is_file():
+        token = TOKEN_FILE.read_text()
+    return token.strip()
 
 
 class Progress:
@@ -66,12 +75,17 @@ def is_complete(path: Path, file: ModelFile) -> bool:
     return path.is_file() and path.stat().st_size == file.size
 
 
-def _fetch_chunk(url: str, fd: int, start: int, end: int, progress: Progress) -> None:
+def _fetch_chunk(
+    url: str, fd: int, start: int, end: int, progress: Progress, token: str = ""
+) -> None:
     """Write bytes start..end-1 of the URL into the open file."""
     for attempt in range(1, TRIES + 1):
         position = start
         try:
             request = urllib.request.Request(url, headers={"Range": f"bytes={start}-{end - 1}"})
+            if token:
+                # Not passed on to the file server that Hugging Face redirects to.
+                request.add_unredirected_header("Authorization", f"Bearer {token}")
             with urllib.request.urlopen(request, timeout=60) as response:
                 if response.status != 206:
                     raise DownloadError(f"the server ignored the range request for {url}")
@@ -86,7 +100,10 @@ def _fetch_chunk(url: str, fd: int, start: int, end: int, progress: Progress) ->
             progress.add(start - position)
             permanent = isinstance(error, urllib.error.HTTPError) and error.code in (401, 403, 404)
             if permanent or attempt == TRIES:
-                raise DownloadError(f"{url}: {error}") from error
+                hint = ""
+                if permanent and error.code in (401, 403):
+                    hint = ". Check HF_TOKEN in .env" if token else ". It may need HF_TOKEN in .env"
+                raise DownloadError(f"{url}: {error}{hint}") from error
             time.sleep(2**attempt)
 
 
@@ -130,6 +147,7 @@ def download(url: str, target: Path, file: ModelFile) -> None:
     for index in finished:
         ready[index].set()
     stop = threading.Event()
+    token = hub_token()
 
     fd = os.open(part, os.O_RDWR | os.O_CREAT, 0o644)
     try:
@@ -138,7 +156,7 @@ def download(url: str, target: Path, file: ModelFile) -> None:
 
             def work(chunk: tuple[int, int, int]) -> None:
                 index, start, end = chunk
-                _fetch_chunk(url, fd, start, end, progress)
+                _fetch_chunk(url, fd, start, end, progress, token)
                 with progress.lock:
                     log_file.write(f"{index}\n")
                     log_file.flush()
