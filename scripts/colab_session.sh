@@ -2,6 +2,7 @@
 # Run the model on a Colab GPU and reach it from this computer.
 #
 #   scripts/colab_session.sh start [options]   start a runtime and set it up (asks first)
+#   scripts/colab_session.sh adopt [options]   use a runtime you started in the browser (asks first)
 #   scripts/colab_session.sh setup [options]   set up again, or change settings
 #   scripts/colab_session.sh connect           open the tunnel; Ctrl+C closes it
 #   scripts/colab_session.sh run "COMMAND"     run a command in the project folder on the runtime
@@ -27,7 +28,7 @@ usage() { sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p}' "$0"; }
 
 colab_cli() { command colab --config "$SESSIONS" "$@"; }
 has_session() { [[ -s "$SESSIONS" ]] && python3 -c 'import json, sys; sys.exit(not json.load(open(sys.argv[1])))' "$SESSIONS"; }
-need_session() { has_session || die "no runtime from this project. Start one with: $0 start"; }
+need_session() { has_session || die "no runtime from this project. Start one with: $0 start, or adopt"; }
 
 load_settings() {
   if [[ ! -f "$ROOT/.env" ]]; then
@@ -128,7 +129,8 @@ start() {
   has_session && die "this project already has a runtime. Use: $0 setup, connect or stop"
   if [[ "$active" != *"No active sessions found"* ]]; then
     say "$active"
-    die "your account already has a runtime. Stop it first: this project uses one at a time"
+    say "Your account already has a runtime, and this project uses one at a time."
+    die "stop it first. Or, if you started it in the browser for this project, run: $0 adopt"
   fi
   local answer
   read -r -p "Start a ${LLM_GPU:-L4} runtime for $LLM_MODEL? It uses compute units until you stop it. [y/N] " answer
@@ -138,10 +140,39 @@ start() {
   if ! COLAB_CLI_ASSIGN_RETRIES=0 colab_cli new -s "$NAME" --gpu "${LLM_GPU:-L4}"; then
     say
     say "Colab did not give you a runtime. Do not try again right away."
-    say "Open https://colab.research.google.com in your browser first: a blocked account looks"
-    die "the same as a lack of free GPUs here. '$0 status' shows if a runtime exists anyway"
+    say "This often happens with the colab tool while the browser still works. Instead:"
+    say "  1. Open https://colab.research.google.com, choose a ${LLM_GPU:-L4} runtime and connect."
+    say "  2. Run: $0 adopt"
+    die "if the browser says your account is blocked, stop there. '$0 status' shows any runtime"
   fi
   date +%s >"$STATE/started"
+  setup
+}
+
+# The colab tool can only use runtimes it started itself, but it completes a session record
+# from the account's runtime list. So this writes the record and lets the tool fill it in.
+adopt() {
+  [[ -t 0 && -t 2 ]] || die "adopt needs a person at a terminal. Do not run it from a script or an agent"
+  local gpu="${LLM_GPU:-L4}" active lines endpoint hardware
+  active="$(colab_cli sessions)" || die "the colab tool failed: $active"
+  has_session && die "this project already has a runtime. Use: $0 setup, connect or stop"
+  lines="$(grep '^\[.*| Hardware: ' <<<"$active" || true)"
+  [[ -n "$lines" ]] || die "your account has no runtime. Connect to a $gpu runtime in the browser first"
+  say "$lines"
+  [[ "$(wc -l <<<"$lines")" == 1 ]] || die "your account has several runtimes. Stop the ones you do not need first"
+  endpoint="$(sed -n 's/^\[[^]]*\] \([A-Za-z0-9._-]*\) | .*/\1/p' <<<"$lines")"
+  hardware="$(sed -n 's/.*| Hardware: \([^ ]*\).*/\1/p' <<<"$lines")"
+  [[ -n "$endpoint" ]] || die "could not read the runtime's name from the line above"
+  [[ "$hardware" == "$gpu" ]] || die "this runtime has $hardware, not $gpu"
+  local answer
+  read -r -p "Use this runtime for $LLM_MODEL? '$0 stop' will delete it, with everything on it. [y/N] " answer
+  [[ "$answer" == [yY] ]] || die "nothing was changed"
+
+  (umask 077 && printf '{"%s": {"name": "%s", "token": "", "url": "", "endpoint": "%s", "variant": "GPU", "accelerator": "%s"}}\n' \
+    "$NAME" "$NAME" "$endpoint" "$gpu" >"$SESSIONS")
+  colab_cli sessions >/dev/null || die "the colab tool failed. Run '$0 adopt' again"
+  has_session || die "the runtime is gone. Connect to a new one in the browser"
+  rm -f "$STATE/started" # its real start time is unknown
   setup
 }
 
@@ -190,14 +221,14 @@ stop() {
 action="${1:-}"
 (($#)) && shift
 case "$action" in
-  start | setup | connect | run | status | stop) ;;
+  start | adopt | setup | connect | run | status | stop) ;;
   help | -h | --help) usage && exit 0 ;;
   *) usage >&2 && exit 2 ;;
 esac
 command -v colab >/dev/null || die "the colab tool is missing. Install it: uv tool install google-colab-cli"
 (umask 077 && mkdir -p "$STATE")
 load_settings
-if [[ "$action" == start || "$action" == setup ]]; then
+if [[ "$action" == start || "$action" == adopt || "$action" == setup ]]; then
   parse_options "$@"
   check_settings
 elif [[ "$action" != run ]] && (($#)); then

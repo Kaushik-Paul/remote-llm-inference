@@ -21,6 +21,7 @@ You need:
    ```
    scripts/colab_session.sh start
    ```
+   If it ends with a 503 error, connect to an L4 runtime at https://colab.research.google.com instead, then run `scripts/colab_session.sh adopt`.
 2. Open the tunnel and leave this terminal open.
    ```
    scripts/colab_session.sh connect
@@ -89,7 +90,7 @@ Calculated from the model files, not measured. An L4 is reported to have about 2
 
 Do these in order. If one fails, stop there and run `scripts/colab_session.sh stop`.
 
-1. `scripts/colab_session.sh start`. The GPU line should say L4, and the API tests should end with `0 failed`. Note "VRAM in use (measured)".
+1. `scripts/colab_session.sh start`, or `adopt` for a runtime from the browser. The GPU line should say L4, and the API tests should end with `0 failed`. Note "VRAM in use (measured)".
 2. `scripts/colab_session.sh connect`. It should print `Connected.`
 3. In a second terminal, with `LLM_API_KEY` set, run the same tests through the tunnel:
    ```
@@ -117,14 +118,14 @@ Do these in order. If one fails, stop there and run `scripts/colab_session.sh st
 - The API only exists on your computer while the tunnel is open. Services that call it from their own servers, possibly Janitor AI, cannot reach it.
 - One request at a time.
 - Every new runtime downloads the model again (32 GB). `--drive-cache` keeps a copy on Google Drive, but mounting Drive from the CLI is reported to time out, and it needs 32 GB of Drive space.
-- The notebook opens in the browser, but the tunnel only reaches runtimes started with `colab_session.sh`.
+- The tunnel only reaches runtimes started with `colab_session.sh start` or taken over with `adopt`.
 - The model has reduced safety training. Treat its answers and tool calls as untrusted.
 
 ## If something goes wrong
 
 | Problem | What to do |
 |---|---|
-| `start` gets no runtime | Don't retry. Open Colab in your browser first: a blocked account looks the same as a lack of GPUs. |
+| `start` gets no runtime (503) | Don't retry. The Colab CLI often fails to get an L4 while the browser works ([#282](https://github.com/googlecolab/google-colab-cli/issues/282)). Connect to an L4 in the browser, then run `adopt`. If the browser says your account is blocked, stop there. |
 | The setup fails | Fix the cause and run `setup`, or run `stop`. The runtime keeps using compute units until then. |
 | Out of memory | Use one of the settings it lists. |
 | `connect` says a session limit is reached | Close other SSH connections to the runtime. |
