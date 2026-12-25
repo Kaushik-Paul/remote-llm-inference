@@ -66,16 +66,6 @@ def is_complete(path: Path, file: ModelFile) -> bool:
     return path.is_file() and path.stat().st_size == file.size
 
 
-def sha256_of(path: Path, label: str) -> str:
-    digest = hashlib.sha256()
-    progress = Progress(label, path.stat().st_size)
-    with path.open("rb") as source:
-        while block := source.read(8 * BLOCK):
-            digest.update(block)
-            progress.add(len(block))
-    return digest.hexdigest()
-
-
 def _fetch_chunk(url: str, fd: int, start: int, end: int, progress: Progress) -> None:
     """Write bytes start..end-1 of the URL into the open file."""
     for attempt in range(1, TRIES + 1):
@@ -100,8 +90,26 @@ def _fetch_chunk(url: str, fd: int, start: int, end: int, progress: Progress) ->
             time.sleep(2**attempt)
 
 
+def _hash_in_order(
+    fd: int, chunks: list[tuple[int, int, int]], ready: list[threading.Event], stop: threading.Event
+) -> str | None:
+    """Hash the file while it is downloaded. Each chunk is read back once it is complete."""
+    digest = hashlib.sha256()
+    for index, start, end in chunks:
+        ready[index].wait()
+        while start < end:
+            if stop.is_set():
+                return None
+            block = os.pread(fd, min(8 * BLOCK, end - start), start)
+            if not block:
+                return ""  # damaged: treated like a wrong hash
+            digest.update(block)
+            start += len(block)
+    return digest.hexdigest()
+
+
 def download(url: str, target: Path, file: ModelFile) -> None:
-    """Download in parallel chunks into target.part, then check the hash and rename."""
+    """Download in parallel chunks into target.part, check the hash on the way and rename."""
     part = target.with_name(target.name + ".part")
     log = target.with_name(target.name + ".part.log")  # the chunks that are finished
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -118,10 +126,15 @@ def download(url: str, target: Path, file: ModelFile) -> None:
     if done:
         print(f"  continuing after {done / 1e9:.1f} GB")
     progress = Progress("download", file.size, done)
+    ready = [threading.Event() for _ in chunks]
+    for index in finished:
+        ready[index].set()
+    stop = threading.Event()
 
     fd = os.open(part, os.O_RDWR | os.O_CREAT, 0o644)
     try:
-        with log.open("a") as log_file, ThreadPoolExecutor(CONNECTIONS) as pool:
+        with log.open("a") as log_file, ThreadPoolExecutor(CONNECTIONS + 1) as pool:
+            checksum = pool.submit(_hash_in_order, fd, chunks, ready, stop)
 
             def work(chunk: tuple[int, int, int]) -> None:
                 index, start, end = chunk
@@ -129,18 +142,23 @@ def download(url: str, target: Path, file: ModelFile) -> None:
                 with progress.lock:
                     log_file.write(f"{index}\n")
                     log_file.flush()
+                ready[index].set()
 
             jobs = [pool.submit(work, chunk) for chunk in chunks if chunk[0] not in finished]
             try:
                 for job in jobs:
                     job.result()
             except BaseException:
+                stop.set()
+                for event in ready:
+                    event.set()
                 pool.shutdown(wait=False, cancel_futures=True)
                 raise
+            sha256 = checksum.result()
     finally:
         os.close(fd)
 
-    if sha256_of(part, "checking") != file.sha256:
+    if sha256 != file.sha256:
         part.unlink()
         log.unlink()
         raise DownloadError(f"{target.name} has the wrong SHA-256 value and was deleted")

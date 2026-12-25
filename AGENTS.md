@@ -83,6 +83,7 @@ Files, sizes, SHA-256 values, sampling and flags are in `models/qwen4-35b-hereti
 - The n-gram table (11.5 GB) stays in the memory-mapped file by default (`--lazy-mode auto`). Never pass `--no-mmap`.
 - Measured on 2026-12-25 with UD-IQ4_XS: 20,392 MiB in use at 32K and 21,200 MiB at 64K with a 60,000-token prompt, of 23,034 MiB. That is 340-350 MiB above the calculated values. No CPU offload needed.
 - Measured speed: 49-56 tokens/s for replies, about 2,300 tokens/s for long prompts. The first load took 65 s, a restart 7 s.
+- Hugging Face downloads run at about 245 MB/s on Colab. Files are hashed during the download: 11.5 GB took 47 s in total (measured), so all 32 GB should take a little over 2 minutes. That is why the Drive cache stays off: it needs 32 GB of Drive space and a browser sign-in for every new runtime, and its speed was never measured.
 - 32K is the default. 64K passed the same tests on 2026-12-25. Changing the default is one line, `default_context`.
 - T4 is only an optional fallback, with a smaller quantization or CPU expert offload. Build and test for L4 first.
 
