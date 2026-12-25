@@ -8,6 +8,8 @@ import pty
 import shutil
 import subprocess
 import tarfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -34,8 +36,7 @@ if action == "sessions":
             endpoint, gpu = line.split()
             known = sessions.exists() and endpoint in sessions.read_text()
             name = "llm" if known else "?"
-            shape = os.environ.get("SHAPE", "Standard")
-            print(f"[{name}] {endpoint} | Hardware: {gpu} | Shape: {shape} | Variant: GPU")
+            print(f"[{name}] {endpoint} | Hardware: {gpu} | Shape: Standard | Variant: GPU")
 elif action == "new":
     if (box / "refuse").exists():
         if (box / "browser").exists():  # the user connects in the browser after this
@@ -64,14 +65,49 @@ case "$*" in
     touch "$BOX/tunnel"
     exit ;;
   *"start_server.py status"*)
-    echo "RAM: 3.1 of 12.7 GiB used"
-    exit "$(cat "$BOX/status-code" 2>/dev/null || echo 0)" ;;
+    printf '%s\\n' "the-model is ready" "GPU: from ssh" "RAM: from ssh"
+    exit ;;
 esac
 cat > "$BOX/upload.tgz"
 """
 FAKE_CURL = """#!/bin/sh
 test -e "$BOX/tunnel" && test -e "$BOX/model-runs"
 """
+
+# The parts of the colab tool that runtime_usage.py imports.
+FAKE_CLIENT = """
+HIGH_MEM_ONLY_ACCELERATORS = {"L4"}
+"""
+FAKE_COMMON = """
+import json, os
+from pathlib import Path
+from types import SimpleNamespace as Fake
+
+class Text(str):
+    value = property(str)
+
+class State:
+    def sync_sessions(self):
+        box, sessions = Path(os.environ["BOX"]), Path(self.config_path)
+        saved = json.loads(sessions.read_text()) if sessions.exists() else {}
+        server = box / "server"
+        proxy = Fake(url=os.environ.get("RUNTIME_URL", "http://127.0.0.1:9"), token="proxy-token")
+        shape = Fake(name=os.environ.get("SHAPE", "STANDARD"))
+        lines = server.read_text().splitlines() if server.exists() else []
+        return {k: Fake(**v) for k, v in saved.items()}, [
+            Fake(endpoint=e, accelerator=Text(gpu), machine_shape=shape, runtime_proxy_info=proxy)
+            for e, gpu in map(str.split, lines)
+        ]
+
+state = State()
+"""
+RESOURCES = {  # a real answer from a T4 runtime, 2026-12-25
+    "memory": {"totalBytes": 13605818368, "freeBytes": 6526414848},
+    "disks": [
+        {"filesystem": {"label": "kernel", "totalBytes": 253055008768, "usedBytes": 2603204608}}
+    ],
+    "gpus": [{"name": "Tesla T4", "memoryUsedBytes": 5388632064, "memoryTotalBytes": 16106127360}],
+}
 
 
 class Box:
@@ -88,12 +124,17 @@ class Box:
             program.parent.mkdir(exist_ok=True)
             program.write_text(text)
             program.chmod(0o755)
+        package = path / "python" / "colab_cli"
+        package.mkdir(parents=True)
+        (package / "client.py").write_text(FAKE_CLIENT)
+        (package / "common.py").write_text(FAKE_COMMON)
         (path / "home" / ".ssh").mkdir(parents=True)
         (path / "home" / ".ssh" / "id_ed25519").write_text("not a real key")
         self.env = {
             "PATH": f"{path / 'bin'}:{os.environ['PATH']}",
             "HOME": str(path / "home"),
             "BOX": str(path),
+            "PYTHONPATH": str(path / "python"),
         }
 
     def run(self, *args: str, answer: str | None = None) -> tuple[int, str]:
@@ -376,33 +417,66 @@ def test_run_uses_the_project_folder_on_the_runtime(box: Box):
     assert "give one command" in box.run("run")[1]
 
 
-def test_status_shows_what_the_runtime_uses(box: Box):
-    code, output = box.run("status")
-    assert (code, "RAM:" in output) == (0, False)  # no runtime, nothing to ask
+@pytest.fixture
+def runtime(box: Box):
+    """Answers like a Colab runtime, and collects the requests."""
+    requests = []
 
-    box.run("start", answer="y")
-    code, output = box.run("status")
-    assert code == 0, output
-    assert "Runtime: L4, high RAM (the only size for an L4) (gpu-l4-new)\n" in output
-    assert "RAM: 3.1 of 12.7 GiB used" in output
-    assert "the model is ready" in output
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append((self.path, self.headers["X-Colab-Runtime-Proxy-Token"]))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b")]}'\n" + json.dumps(RESOURCES).encode())
 
-    (box.path / "status-code").write_text("1")  # the server is not running
-    assert "did not answer" not in box.run("status")[1]
-    (box.path / "status-code").write_text("255")
-    code, output = box.run("status")
-    assert (code, "did not answer" in output) == (0, True)
-    assert "Tunnel:" in output
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        box.env["RUNTIME_URL"] = f"http://127.0.0.1:{server.server_port}/"
+        yield requests
+        server.shutdown()
 
 
-@pytest.mark.parametrize(("shape", "text"), [("Standard", "standard"), ("High-RAM", "high")])
-def test_status_only_names_a_runtime_of_another_project(box: Box, shape: str, text: str):
+@pytest.mark.parametrize(("shape", "text"), [("STANDARD", "standard"), ("HIGH_RAM", "high")])
+def test_status_shows_any_runtime(box: Box, runtime: list, shape: str, text: str):
     (box.path / "server").write_text("gpu-t4-s-other T4")
     box.env["SHAPE"] = shape
     code, output = box.run("status")
     assert code == 0, output
     assert f"Runtime: T4, {text} RAM (gpu-t4-s-other), not used by this project\n" in output
-    assert not (box.path / "ssh-log").exists()  # never connects to it
+    assert "GPU memory: 5.0 of 15.0 GiB used (33%), 10.0 GiB free" in output
+    assert "RAM: 6.6 of 12.7 GiB used (52%), 6.1 GiB free" in output
+    assert "Disk: 2.4 of 235.7 GiB used (1%), 233.3 GiB free" in output
+    assert runtime == [("/api/colab/resources", "proxy-token")]  # one request, nothing else
+    assert not (box.path / "ssh-log").exists()
+
+
+def test_status_shows_the_model_through_an_open_tunnel(box: Box, runtime: list):
+    assert "No runtime is running" in box.run("status")[1]
+    box.run("start", answer="y")
+    code, output = box.run("status")
+    assert code == 0, output
+    assert "Runtime: L4, high RAM (gpu-l4-new)\n" in output
+    assert "the-model is ready" in output
+    assert "from ssh" not in output  # the runtime's own figures are already shown
+
+    box.run("disconnect")
+    assert "the-model is ready" not in box.run("status")[1]
+
+
+def test_status_survives_missing_figures(box: Box):
+    box.run("start", answer="y")
+    code, output = box.run("status")
+    assert (code, "the runtime did not answer" in output) == (0, True)
+    assert "Tunnel: connected" in output
+
+    # A new version of the colab tool can change what the script imports.
+    (box.path / "python" / "colab_cli" / "common.py").write_text("")
+    code, output = box.run("status")
+    assert (code, "Could not read the runtimes" in output) == (0, True)
+    assert "[llm] gpu-l4-new | Hardware: L4" in output
 
 
 def test_stop_deletes_the_runtime(box: Box):
