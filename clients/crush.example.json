@@ -11,8 +11,8 @@
         {
           "id": "qwen4-35b-heretic",
           "name": "Qwen4-35B-A3B Uncensored Heretic v3",
-          "context_window": 32768,
-          "default_max_tokens": 8192,
+          "context_window": 65536,
+          "default_max_tokens": 16384,
           "pricing": {
             "input": 0,
             "output": 0
