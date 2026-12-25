@@ -22,6 +22,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/remote-llm-inference"
 SESSIONS="$STATE/sessions.json" # a separate file, so other Colab projects are never touched
 TUNNEL="$STATE/tunnel.sock"
+REFUSED="$STATE/refused" # set after a failed "colab new", so start will not retry by itself
 NAME=llm
 REMOTE=/content/llm
 REMOTE_PORT=8090 # the default in start_server.py
@@ -133,6 +134,7 @@ start() {
   # This also forgets a runtime of this project that Colab has ended by itself.
   active="$(colab_cli sessions)" || die "the colab tool failed: $active"
   if has_session; then
+    rm -f "$REFUSED"
     say "This project already has a runtime."
     if ((OPTION_COUNT == 0)); then
       connect
@@ -145,12 +147,21 @@ start() {
     adopt # one runtime at a time, so use the one that is there or stop
     return
   fi
+  if [[ -f "$REFUSED" ]]; then
+    local ago
+    ago="$((($(date +%s) - $(<"$REFUSED")) / 60))"
+    say "Colab refused the last start ($ago minutes ago), so this will not try again."
+    say "Check https://colab.research.google.com first. If it works, connect to a ${LLM_GPU:-L4} there"
+    say "and run '$0 start' again. To allow another CLI start: rm \"$REFUSED\""
+    exit 1
+  fi
   local answer
   read -r -p "Start a ${LLM_GPU:-L4} runtime for $LLM_MODEL? It uses compute units until you stop it. [y/N] " answer
   [[ "$answer" == [yY] ]] || die "nothing was started"
 
   # The tool would otherwise repeat a refused request three times by itself.
   if ! COLAB_CLI_ASSIGN_RETRIES=0 colab_cli new -s "$NAME" --gpu "${LLM_GPU:-L4}"; then
+    date +%s >"$REFUSED"
     say
     say "Colab did not give you a runtime. Do not try again right away."
     say "This often happens with the colab tool while the browser still works. Instead, open"
@@ -160,6 +171,7 @@ start() {
     adopt
     return
   fi
+  rm -f "$REFUSED"
   date +%s >"$STATE/started"
   setup
 }
@@ -187,6 +199,7 @@ adopt() {
     "$NAME" "$NAME" "$endpoint" "$gpu" >"$SESSIONS")
   colab_cli sessions >/dev/null || die "the colab tool failed. Run '$0 adopt' again"
   has_session || die "the runtime is gone. Connect to a new one in the browser"
+  rm -f "$REFUSED"
   rm -f "$STATE/started" # its real start time is unknown
   setup
 }
@@ -233,6 +246,9 @@ status() {
   colab_cli usage || true
   if has_session && [[ -f "$STATE/started" ]]; then
     echo "Started $((($(date +%s) - $(<"$STATE/started")) / 60)) minutes ago"
+  fi
+  if [[ -f "$REFUSED" ]]; then
+    echo "Last start was refused $((($(date +%s) - $(<"$REFUSED")) / 60)) minutes ago (clear with: rm \"$REFUSED\")"
   fi
   if healthy; then
     echo "Tunnel: connected, the model is ready on http://127.0.0.1:$PORT/v1"
