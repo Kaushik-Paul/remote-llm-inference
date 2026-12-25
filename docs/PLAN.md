@@ -1,6 +1,6 @@
 # Plan
 
-Researched on 2026-12-24. No Colab runtime was started. Numbers are labelled **calculated**, **reported** (by other users) or **unverified**. Nothing here was measured on a GPU.
+Researched on 2026-12-24. No Colab runtime was started. Numbers are labelled **calculated**, **reported** (by other users) or **unverified**. Nothing here was measured on a GPU; the measurements of 2026-12-25 are in `README.md` and `AGENTS.md`.
 
 ## Decision: connect through `colab ssh`
 
@@ -102,7 +102,7 @@ Its schema has a `llamacpp` provider type with `base_url` and `api_key`. Not tes
 | 10 | Benchmark utility | Mock server |
 | 11 | README: setup, limits, acceptance steps | - |
 
-All of these are merged. The order changed slightly: the session script came after the notebook, because it runs it. The first L4 run is still open; the README has its checklist.
+All of these are merged. The order changed slightly: the session script came after the notebook, because it runs it. The first L4 run started on 2026-12-25; the README has its checklist and `AGENTS.md` the state.
 
 ## First L4 run
 One start by the user should answer all of these:
