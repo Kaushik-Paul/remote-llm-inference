@@ -97,7 +97,7 @@ vm_ssh() {
 }
 
 setup() {
-  say "Copying the scripts and the API key to the runtime"
+  say "Copying the scripts and the keys to the runtime"
   local stage
   stage="$(mktemp -d)"
   # shellcheck disable=SC2064
@@ -105,8 +105,9 @@ setup() {
   cp -R "$ROOT/scripts" "$ROOT/models" "$stage/"
   rm -rf "$stage/scripts/__pycache__"
   # Over SSH, because the colab tool writes everything it runs to a local history file.
-  (umask 077 && echo "$LLM_API_KEY" >"$stage/api_key")
-  tar -czf - -C "$stage" scripts models api_key |
+  # Without HF_TOKEN the file is empty, which also clears an older one.
+  (umask 077 && echo "$LLM_API_KEY" >"$stage/api_key" && echo "${HF_TOKEN:-}" >"$stage/hf_token")
+  tar -czf - -C "$stage" scripts models api_key hf_token |
     vm_ssh root@colab-runtime "mkdir -p $REMOTE && tar -xzf - -C $REMOTE" ||
     die "could not reach the runtime over SSH. Run '$0 disconnect', then '$0 setup'. The runtime is still running: '$0 stop' deletes it"
 
