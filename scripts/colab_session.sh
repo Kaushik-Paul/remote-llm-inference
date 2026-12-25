@@ -8,7 +8,7 @@
 #   scripts/colab_session.sh connect           open the tunnel in the background
 #   scripts/colab_session.sh disconnect        close the tunnel, keep the runtime
 #   scripts/colab_session.sh run "COMMAND"     run a command in the project folder on the runtime
-#   scripts/colab_session.sh status            runtime, compute units and tunnel
+#   scripts/colab_session.sh status            GPU, RAM size, memory and disk in use, compute units, tunnel
 #   scripts/colab_session.sh stop              close the tunnel and delete the runtime
 #
 # Options: --model NAME, --context N, --quantization NAME, --profile NAME, --speculative,
@@ -93,7 +93,7 @@ vm_ssh() {
   local proxy
   proxy="$(printf '%q ' colab --config "$SESSIONS" ssh --proxy-mode --identity "$SSH_KEY")"
   # shellcheck disable=SC2086
-  ${DETACH:-} ssh -o "ProxyCommand=$proxy" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+  ${WRAPPER:-} ssh -o "ProxyCommand=$proxy" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
     -o LogLevel=ERROR -o IdentitiesOnly=yes -i "$SSH_KEY" -o "ControlPath=$TUNNEL" "$@"
 }
 
@@ -216,7 +216,7 @@ connect() {
     close_tunnel
     say "Opening the tunnel"
     # setsid: closing the terminal must not end the tunnel.
-    if ! DETACH="setsid --wait" vm_ssh -f -N -o ControlMaster=yes -o ExitOnForwardFailure=yes \
+    if ! WRAPPER="setsid --wait" vm_ssh -f -N -o ControlMaster=yes -o ExitOnForwardFailure=yes \
       -L "127.0.0.1:$PORT:127.0.0.1:$REMOTE_PORT" root@colab-runtime \
       </dev/null >"$STATE/tunnel.log" 2>&1; then
       cat "$STATE/tunnel.log" >&2
@@ -241,8 +241,29 @@ run() {
   vm_ssh root@colab-runtime "cd $REMOTE && $1"
 }
 
+# Turns the colab tool's session lines into "Runtime: T4, standard RAM (ID)". Other lines stay.
+describe_runtimes() {
+  sed -E \
+    -e 's/^\[([^]]*)\] ([^ ]+) \| Hardware: ([^ ]+) \| Shape: ([^ ]+)( \|.*)?$/Runtime: \3, \4 RAM (\2) [\1]/' \
+    -e '/^Runtime: /{s/, Standard RAM/, standard RAM/;s/, High-RAM RAM/, high RAM/;}' \
+    -e 's/^(Runtime: L4), standard RAM/\1, high RAM (the only size for an L4)/' \
+    -e '/^Runtime: /{s/ \[\?\]$/, not used by this project/;s/ \[[^]]*\]$//;}'
+}
+
+# Asks the runtime itself. It shares the tunnel's connection, or opens a short one without it.
+runtime_usage() {
+  local code=0
+  WRAPPER="timeout 30" vm_ssh -o BatchMode=yes root@colab-runtime \
+    "cd $REMOTE && python3 scripts/start_server.py status" </dev/null || code=$?
+  # 1 means that the server is not running; the memory and disk lines are still there.
+  ((code <= 1)) || echo "Memory and disk: the runtime did not answer. Try '$0 connect', or '$0 setup' if it was never set up"
+}
+
 status() {
-  colab_cli sessions
+  colab_cli sessions | describe_runtimes
+  if has_session; then
+    runtime_usage
+  fi
   colab_cli usage || true
   if has_session && [[ -f "$STATE/started" ]]; then
     echo "Started $((($(date +%s) - $(<"$STATE/started")) / 60)) minutes ago"
