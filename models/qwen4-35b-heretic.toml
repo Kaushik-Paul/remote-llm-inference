@@ -42,7 +42,7 @@ sha256 = "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
 
 [gpus.L4]
 default_quantization = "UD-IQ4_XS"
-default_context = 32768
+default_context = 65536
 
 [[gpus.L4.presets]]
 quantization = "UD-IQ4_XS"
@@ -67,7 +67,6 @@ quantization = "UD-IQ4_XS"
 context = 65536
 max_output = 16384
 estimated_vram_mib = 20851
-experimental = true
 
 [[gpus.L4.presets]]
 quantization = "UD-IQ4_XS"

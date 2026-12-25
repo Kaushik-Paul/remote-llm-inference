@@ -43,7 +43,7 @@ The first run creates `.env` with a new API key. Defaults such as the model and 
 `setup` restarts the server on the same runtime. It downloads nothing again unless the model or quantization changes.
 
 ```
-scripts/colab_session.sh setup --context 65536     # longer context
+scripts/colab_session.sh setup --context 32768     # shorter context
 scripts/colab_session.sh setup --profile chat      # thinking off, faster replies
 scripts/colab_session.sh setup --speculative       # MTP speculative decoding
 ```
@@ -82,13 +82,13 @@ An L4 has 23,034 MiB. Estimates are calculated from the model files. Measured va
 |---|---|---|---|---|
 | 8,192 | 19,432 MiB | - | 2,048 | |
 | 16,384 | 19,634 MiB | - | 4,096 | |
-| 32,768 | 20,055 MiB | 20,392 MiB | 8,192 | default |
-| 65,536 | 20,851 MiB | 21,200 MiB | 16,384 | experimental |
+| 32,768 | 20,055 MiB | 20,392 MiB | 8,192 | |
+| 65,536 | 20,851 MiB | 21,200 MiB | 16,384 | default |
 | 131,072 | 20,969 MiB | - | 32,768 | experimental, compressed KV cache |
 
 Measured speed at 64K: about 50 tokens per second for replies and 2,300 for long prompts. A new 48,000-token prompt takes 20 seconds before the reply starts.
 
-- OpenCode's first request is about 11,000 tokens, a third of a 32K context. 64K is worth using if it fits.
+- OpenCode's first request is about 11,000 tokens, a sixth of the 64K context.
 - Thinking counts towards the longest reply, and may use at most half of it.
 - If the model does not fit, the script says so and lists smaller settings. It never switches by itself.
 - There are no T4 settings yet. The model file alone is larger than a T4's memory.
@@ -112,7 +112,7 @@ Do these in order. If one fails, stop there and run `scripts/colab_session.sh st
    mkdir -p /tmp/llm-try && cd /tmp/llm-try && git init
    opencode run --auto --model colab/qwen4-35b-heretic "Write fizzbuzz.py with a pytest test, run the test and fix any failure"
    ```
-6. Try 64K: close the tunnel, run `scripts/colab_session.sh setup --context 65536`, and repeat steps 2 and 3. If it is stable with memory to spare, make it the default with `default_context` in the model config.
+6. Try another context with `scripts/colab_session.sh setup --context N`, and repeat steps 2 and 3.
 7. Compare settings on the runtime, with your hourly rate from `colab usage`:
    ```
    scripts/colab_session.sh run 'python3 scripts/benchmark.py --units-per-hour RATE --variant "MTP=--speculative" --variant "FA off=--extra-args \"--flash-attn off\"" --variant "KV q8=--extra-args \"--cache-type-k q8_0 --cache-type-v q8_0\""'
