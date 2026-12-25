@@ -34,7 +34,8 @@ if action == "sessions":
             endpoint, gpu = line.split()
             known = sessions.exists() and endpoint in sessions.read_text()
             name = "llm" if known else "?"
-            print(f"[{name}] {endpoint} | Hardware: {gpu} | Shape: Standard | Variant: GPU")
+            shape = os.environ.get("SHAPE", "Standard")
+            print(f"[{name}] {endpoint} | Hardware: {gpu} | Shape: {shape} | Variant: GPU")
 elif action == "new":
     if (box / "refuse").exists():
         if (box / "browser").exists():  # the user connects in the browser after this
@@ -62,6 +63,9 @@ case "$*" in
     test ! -e "$BOX/ssh-fails" || { echo "HTTP 429" >&2; exit 255; }
     touch "$BOX/tunnel"
     exit ;;
+  *"start_server.py status"*)
+    echo "RAM: 3.1 of 12.7 GiB used"
+    exit "$(cat "$BOX/status-code" 2>/dev/null || echo 0)" ;;
 esac
 cat > "$BOX/upload.tgz"
 """
@@ -370,6 +374,35 @@ def test_run_uses_the_project_folder_on_the_runtime(box: Box):
     last = (box.path / "ssh-args").read_text().splitlines()[-1]
     assert last == "cd /content/llm && tail build/run/server.log"
     assert "give one command" in box.run("run")[1]
+
+
+def test_status_shows_what_the_runtime_uses(box: Box):
+    code, output = box.run("status")
+    assert (code, "RAM:" in output) == (0, False)  # no runtime, nothing to ask
+
+    box.run("start", answer="y")
+    code, output = box.run("status")
+    assert code == 0, output
+    assert "Runtime: L4, high RAM (the only size for an L4) (gpu-l4-new)\n" in output
+    assert "RAM: 3.1 of 12.7 GiB used" in output
+    assert "the model is ready" in output
+
+    (box.path / "status-code").write_text("1")  # the server is not running
+    assert "did not answer" not in box.run("status")[1]
+    (box.path / "status-code").write_text("255")
+    code, output = box.run("status")
+    assert (code, "did not answer" in output) == (0, True)
+    assert "Tunnel:" in output
+
+
+@pytest.mark.parametrize(("shape", "text"), [("Standard", "standard"), ("High-RAM", "high")])
+def test_status_only_names_a_runtime_of_another_project(box: Box, shape: str, text: str):
+    (box.path / "server").write_text("gpu-t4-s-other T4")
+    box.env["SHAPE"] = shape
+    code, output = box.run("status")
+    assert code == 0, output
+    assert f"Runtime: T4, {text} RAM (gpu-t4-s-other), not used by this project\n" in output
+    assert not (box.path / "ssh-log").exists()  # never connects to it
 
 
 def test_stop_deletes_the_runtime(box: Box):
