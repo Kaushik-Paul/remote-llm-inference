@@ -28,7 +28,7 @@ WEIGHTS_DIR = Path(__file__).resolve().parent.parent / "build" / "weights"
 HUB_URL = os.environ.get("HF_ENDPOINT", "https://huggingface.co")
 CHUNK = 64 * 1024 * 1024
 BLOCK = 1024 * 1024
-CONNECTIONS = 8
+CONNECTIONS = 16  # measured on Colab: 8 gave 240 MB/s, 16 gave 277, 32 gave 264
 TRIES = 4
 
 
