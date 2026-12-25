@@ -208,6 +208,43 @@ def test_a_refused_start_is_not_repeated(box: Box):
     assert len(box.calls("new")) == 1
     assert box.calls("exec") == []
 
+    # A second start refuses to call `colab new` again until the user clears the lock or connects in the browser.
+    code, output = box.run("start", answer="y")
+    assert code == 1
+    assert "refused the last start" in output
+    assert "rm " in output
+    assert len(box.calls("new")) == 1
+
+    _, status_output = box.run("status")
+    assert "Last start was refused" in status_output
+
+    # Connecting in the browser lets `start` adopt it and clears the refusal lock.
+    (box.path / "refuse").unlink()
+    (box.path / "server").write_text("gpu-l4-s-browser L4")
+    code, output = box.run("start", answer="y")
+    assert code == 0, output
+    assert len(box.calls("new")) == 1
+
+    # After stopping, a normal CLI start works again.
+    assert box.run("stop")[0] == 0
+    assert box.run("start", answer="y")[0] == 0
+    assert len(box.calls("new")) == 2
+
+
+def test_clearing_refusal_lock_allows_cli_start_again(box: Box):
+    (box.path / "refuse").touch()
+    assert box.run("start", answer="y\n")[0] == 1
+    assert len(box.calls("new")) == 1
+
+    refused = box.path / "home" / ".local" / "state" / "remote-llm-inference" / "refused"
+    assert refused.exists()
+    refused.unlink()
+    (box.path / "refuse").unlink()
+
+    code, output = box.run("start", answer="y")
+    assert code == 0, output
+    assert len(box.calls("new")) == 2
+
 
 def test_after_a_refusal_start_continues_with_the_browser(box: Box):
     (box.path / "refuse").touch()
