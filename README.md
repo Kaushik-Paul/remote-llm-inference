@@ -38,7 +38,7 @@ alias llm-stop="$HOME/path/to/remote-llm-inference/scripts/colab_session.sh stop
 alias llm-status="$HOME/path/to/remote-llm-inference/scripts/colab_session.sh status"
 ```
 
-The first run creates `.env` with a new API key. Defaults such as the model and context are set there. Options override them for one run.
+The first run creates `.env` with a new API key. Defaults such as the model and context are set there. `HF_TOKEN` is optional: it raises Hugging Face's request limit and allows models that need a login, but does not make downloads faster. Options override them for one run.
 
 ### Change settings without a new runtime
 
