@@ -135,7 +135,7 @@ Do these in order. If one fails, stop there and run `scripts/colab_session.sh st
 
 | Problem | What to do |
 |---|---|
-| `start` gets no runtime (503) | Don't retry. The Colab CLI often fails to get an L4 while the browser works ([#282](https://github.com/googlecolab/google-colab-cli/issues/282)). Connect to an L4 in the browser, then press Enter or run `start` again. If the browser says your account is blocked, stop there. |
+| `start` gets no runtime (503) | Don't retry. `start` records the refusal and refuses to call `colab new` again until you connect in the browser or remove `~/.local/state/remote-llm-inference/refused`. The Colab CLI often fails to get an L4 while the browser works ([#282](https://github.com/googlecolab/google-colab-cli/issues/282)). Connect to an L4 in the browser, then press Enter or run `start` again. If the browser says your account is blocked, stop there. |
 | The setup fails | Fix the cause and run `setup`, or run `stop`. The runtime keeps using compute units until then. |
 | Out of memory | Use one of the settings it lists. |
 | "Already-active SSH session" | Colab allows one SSH connection at a time. Close other connections to the runtime, or run `disconnect` and then `connect`. |
