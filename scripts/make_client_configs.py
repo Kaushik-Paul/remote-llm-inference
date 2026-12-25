@@ -2,7 +2,7 @@
 
     python3 scripts/make_client_configs.py ALIAS [--context N] [--profile NAME]
 
-The files go to build/clients. Nothing outside this project is read or changed; merge the
+The files go to build/clients. Nothing outside this project is changed; merge the
 "colab" entry into your own config by hand. OpenCode reads the API key from a file, Crush from LLM_API_KEY.
 """
 
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -98,6 +99,27 @@ def crush(config: ModelConfig, preset: Preset, profile: str, base_url: str) -> d
     return {"$schema": "https://charm.land/crush.json", "providers": {PROVIDER: provider}}
 
 
+def opencode_problems(generated: dict[str, Any], folder: Path, key: str | None) -> list[str]:
+    """Compare the user's OpenCode config with the generated one. Only reads."""
+    path = folder / "opencode.json"
+    try:
+        config = json.loads(path.read_text())
+    except (OSError, ValueError) as error:
+        return [f"cannot read {path}: {error}"]
+    problems = []
+    mine = generated["provider"][PROVIDER]
+    theirs = config.get("provider", {}).get(PROVIDER)
+    if theirs != mine:
+        what = "is missing from" if theirs is None else "is different in"
+        problems.append(f'the "{PROVIDER}" entry {what} {path}')
+    if PROVIDER not in config.get("enabled_providers", [PROVIDER]):
+        problems.append(f'"{PROVIDER}" is not in the "enabled_providers" list of {path}')
+    key_file = folder / "keys" / PROVIDER
+    if not key_file.is_file() or (key and key_file.read_text().strip() != key):
+        problems.append(f"{key_file} does not have the API key from .env")
+    return problems
+
+
 def write_configs(
     config: ModelConfig, preset: Preset, profile: str, base_url: str, output: Path
 ) -> list[Path]:
@@ -122,17 +144,31 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--profile", default="coding")
     parser.add_argument("--port", type=int, default=8080, help="local port of the SSH tunnel")
     parser.add_argument("--output", type=Path, default=OUTPUT_DIR)
+    parser.add_argument(
+        "--check-opencode", action="store_true", help="only explain what OpenCode still needs"
+    )
     args = parser.parse_args(argv)
     try:
         config = load_model(args.alias)
         gpu = args.gpu or next(iter(config.gpus))
         preset = config.preset(gpu, quantization=args.quantization, context=args.context)
         base_url = f"http://127.0.0.1:{args.port}/v1"
-        for path in write_configs(config, preset, args.profile, base_url, args.output):
-            print(f"Wrote {path}")
+        paths = write_configs(config, preset, args.profile, base_url, args.output)
     except ConfigError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
+    if args.check_opencode:
+        generated = json.loads(paths[0].read_text())
+        folder = Path.home() / ".config" / "opencode"
+        problems = opencode_problems(generated, folder, os.environ.get("LLM_API_KEY"))
+        if not problems:
+            print(f"OpenCode is set up. Run opencode and choose {config.name} with /models.")
+            return 0
+        print("OpenCode does not match this model yet:")
+        for problem in problems:
+            print(f"  - {problem}")
+    for path in paths:
+        print(f"Wrote {path}")
     print(f"""
 OpenCode: copy the "{PROVIDER}" entry into "provider" in ~/.config/opencode/opencode.json.
   If that file has an "enabled_providers" list, add "{PROVIDER}" to it as well.

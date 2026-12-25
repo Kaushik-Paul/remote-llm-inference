@@ -26,7 +26,7 @@ These avoid the behaviour those users reported. They are not a way around detect
 1. The user starts every runtime by hand. Agents, schedulers and scripts never start one unasked.
 2. One start attempt. Set `COLAB_CLI_ASSIGN_RETRIES=0`, because the CLI otherwise retries a 503 three times by itself. After a failure, stop and open Colab in the browser: the CLI reports a block as an ordinary 503. If the browser works, the user can connect to an L4 there and run `colab_session.sh adopt` (chosen on 2026-12-25; Google has not said whether this is allowed, see [discussion #49](https://github.com/googlecolab/google-colab-cli/discussions/49)).
 3. One runtime at a time, stopped with `colab stop` at the end of the session.
-4. No automatic reconnect, no keep-alive. If the runtime idles out, it is gone.
+4. No automatic reconnect, no keep-alive. The tunnel may run in the background, but only a person reopens it. If the runtime idles out, it is gone.
 5. Never use `-s NAME` with `--proxy-mode`: it creates a runtime when the name is missing. Without `-s` it only uses an existing one. A separate `--config` file keeps this project's session apart from the user's other Colab projects.
 6. No `rclone` (runtimes are reported to be revoked within seconds, [#364](https://github.com/googlecolab/google-colab-cli/issues/364)), and no tunnels such as `frp`, ngrok or cloudflared.
 7. If the account is blocked, stop, appeal, and do not try another account.

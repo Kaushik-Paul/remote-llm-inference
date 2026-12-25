@@ -16,7 +16,7 @@ All scripts are written. The first L4 run is in progress with the checklist in `
 - [x] 3. llama.cpp install script, pinned build
 - [x] 4. Model download, with optional Drive cache
 - [x] 5. Server start script: hardware detection, memory config, profiles
-- [x] 6. Colab session script: start, adopt, connect, stop
+- [x] 6. Colab session script: start (does everything, also from a browser runtime), adopt, setup, connect, disconnect, stop
 - [ ] First L4 run, only with the user's go-ahead
 - [x] 7. API smoke tests, including tool calling
 - [x] 8. Client configs: OpenCode, Crush, OpenAI SDK, curl
@@ -108,15 +108,16 @@ Files, sizes, SHA-256 values, sampling and flags are in `models/qwen4-35b-hereti
 - The CLI retries a failed allocation three times unless `COLAB_CLI_ASSIGN_RETRIES=0` is set, and shows an account block as a plain 503.
 - `start` failed on 2026-12-25 with a 503 after 30 s, and the browser gave the same account an L4 a few minutes later. This is a known open problem with CLI 0.8.1 (google-colab-cli #282, #273, #292), with no confirmed cause or fix. One blocked user reported an instant 503 with `"outcome": 5` instead; `~/.config/colab-cli/colab.log` shows the response.
 - The CLI writes all code it runs, including `exec --env` values, to `~/.config/colab-cli/history`. Never pass the API key that way; `colab_session.sh` copies it over SSH.
+- `start` with an existing runtime only reopens the tunnel, or sets the server up again. The tunnel never reopens by itself; keep it that way.
 - Agents must not run `scripts/colab_session.sh start` or `adopt`. Both refuse to run without a terminal, and that check must stay.
 - The CLI has no command to attach to a runtime opened in the browser, but it fills in the token and address of any session record whose `endpoint` is in the account's runtime list (checked with 0.8.1 on a real runtime). `colab_session.sh adopt` relies on this. Such a runtime accepts SSH (measured on 2026-12-25).
 - The user chose `adopt` on 2026-12-25, knowing that Google has not answered whether it is allowed ([discussion #49](https://github.com/googlecolab/google-colab-cli/discussions/49)).
-- Port forwarding works, also for a 145 s stream (longest gap 0.2 s). The runtime accepts one SSH connection at a time, so `setup` and `run` fail with HTTP 429 while the tunnel is open.
+- Port forwarding works, also for a 145 s stream (longest gap 0.2 s). The runtime accepts one SSH connection at a time, so the background tunnel is an OpenSSH master connection, and `setup` and `run` share it through `~/.local/state/remote-llm-inference/tunnel.sock` (tested on a real L4). A separate connection fails with HTTP 429.
 - `colab exec` can time out while it starts a kernel (google-colab-cli #285). Running `setup` again fixed it.
 - With this route the local base URL is `http://127.0.0.1:8080/v1`; SSH and the CLI's connection carry the traffic. Clients that call from someone else's server (possibly Janitor AI) could not reach it.
 
 ### Local machine
-- OpenCode v2.6.7 is installed with an existing config in `~/.config/opencode/`. That file uses the old `provider` form and an `enabled_providers` list, so `colab` must be added to the list too; at the user's request it was added on 2026-12-25 with 64K limits (a backup is next to the file). OpenCode runs a background service that does not see variables exported later, so its key is in `~/.config/opencode/keys/colab`, a copy of the one in `.env`. Crush is not installed; its config was tested with v1.2.0 from a temp folder. Python 3.12, `uv` and `gh` are available.
+- OpenCode v2.6.7 is installed with an existing config in `~/.config/opencode/`. That file uses the old `provider` form and an `enabled_providers` list, so `colab` must be added to the list too; at the user's request it was added on 2026-12-25 with 64K limits (a backup is next to the file). OpenCode runs a background service that does not see variables exported later, so its key is in `~/.config/opencode/keys/colab`, a copy of the one in `.env`. `setup` compares both with the generated config and only reports differences. The user's `~/.zshrc` has the aliases `llm-start`, `llm-stop` and `llm-status`. Crush is not installed; its config was tested with v1.2.0 from a temp folder. Python 3.12, `uv` and `gh` are available.
 - This project is standalone. Don't reuse code from, or depend on, the user's other Colab projects (they run on a T4). Only ever stop a Colab runtime that this project started or that the user adopted for it.
 
 ## Conventions

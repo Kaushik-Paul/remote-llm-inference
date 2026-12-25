@@ -37,19 +37,36 @@ if action == "sessions":
             print(f"[{name}] {endpoint} | Hardware: {gpu} | Shape: Standard | Variant: GPU")
 elif action == "new":
     if (box / "refuse").exists():
+        if (box / "browser").exists():  # the user connects in the browser after this
+            server.write_text((box / "browser").read_text())
         sys.exit("[colab] Backend returned HTTP 503 while allocating L4.")
     server.write_text("gpu-l4-new L4")
     sessions.write_text('{"llm": {"endpoint": "gpu-l4-new"}}')
 elif action == "stop":
     server.unlink()
     sessions.write_text("{}")
-elif action == "exec" and (box / "exec-fails").exists():
-    sys.exit(1)
+elif action == "exec":
+    if (box / "exec-fails").exists():
+        sys.exit(1)
+    (box / "model-runs").touch()
 """
 FAKE_SSH = """#!/bin/sh
+case "$*" in
+  *"-O check"*) test -e "$BOX/tunnel"; exit ;;
+  *"-O exit"*) rm -f "$BOX/tunnel"; exit ;;
+esac
 printf '%s\\n' "$@" > "$BOX/ssh-args"
-case "$*" in *" -N "*) exit 0 ;; esac
+printf '%s\\n' "$@" >> "$BOX/ssh-log"
+case "$*" in
+  *" -N "*)
+    test ! -e "$BOX/ssh-fails" || { echo "HTTP 429" >&2; exit 255; }
+    touch "$BOX/tunnel"
+    exit ;;
+esac
 cat > "$BOX/upload.tgz"
+"""
+FAKE_CURL = """#!/bin/sh
+test -e "$BOX/tunnel" && test -e "$BOX/model-runs"
 """
 
 
@@ -62,7 +79,7 @@ class Box:
         for folder in ("scripts", "models", "colab"):
             shutil.copytree(ROOT / folder, self.project / folder)
         shutil.copy(ROOT / ".env.example", self.project)
-        for name, text in {"colab": FAKE_COLAB, "ssh": FAKE_SSH}.items():
+        for name, text in {"colab": FAKE_COLAB, "ssh": FAKE_SSH, "curl": FAKE_CURL}.items():
             program = path / "bin" / name
             program.parent.mkdir(exist_ok=True)
             program.write_text(text)
@@ -153,6 +170,8 @@ def test_start_sets_everything_up(box: Box):
     config = json.loads((box.project / "build" / "clients" / "opencode.example.json").read_text())
     model = config["provider"]["colab"]["models"]["qwen4-35b-heretic"]
     assert model["limit"]["context"] == 65536
+    assert "Ready: http://127.0.0.1:8080/v1" in output
+    assert (box.path / "tunnel").exists()
 
 
 def test_the_key_stays_secret(box: Box):
@@ -161,7 +180,7 @@ def test_the_key_stays_secret(box: Box):
     assert len(key) >= 32
     assert key not in output
     assert key not in (box.path / "calls").read_text()  # colab keeps a history of its input
-    assert key not in (box.path / "ssh-args").read_text()
+    assert key not in (box.path / "ssh-log").read_text()
     assert (box.project / ".env").stat().st_mode & 0o777 == 0o600
     box.run("status")
     assert box.key() == key
@@ -169,18 +188,50 @@ def test_the_key_stays_secret(box: Box):
 
 def test_a_refused_start_is_not_repeated(box: Box):
     (box.path / "refuse").touch()
-    code, output = box.run("start", answer="y")
+    code, output = box.run("start", answer="y\n")
     assert code == 1
     assert "Do not try again right away" in output
+    assert "has no runtime" in output
     assert len(box.calls("new")) == 1
     assert box.calls("exec") == []
+
+
+def test_after_a_refusal_start_continues_with_the_browser(box: Box):
+    (box.path / "refuse").touch()
+    (box.path / "browser").write_text("gpu-l4-s-browser L4")
+    code, output = box.run("start", answer="y\n\ny")
+    assert code == 0, output
+    assert len(box.calls("new")) == 1
+    assert "Ready: " in output
+
+
+def test_start_uses_a_runtime_from_the_browser(box: Box):
+    (box.path / "server").write_text("gpu-l4-s-browser L4")
+    code, output = box.run("start", answer="y")
+    assert code == 0, output
+    assert box.calls("new") == []
+
+
+def test_start_again_only_reopens_the_tunnel(box: Box):
+    box.run("start", answer="y")
+    box.run("disconnect")
+    assert not (box.path / "tunnel").exists()
+    code, output = box.run("start", answer="")
+    assert (code, "Ready: " in output) == (0, True)
+    assert len(box.calls("exec")) == 1
+    (box.path / "model-runs").unlink()  # the server stopped, so it is set up again
+    assert box.run("start", answer="")[0] == 0
+    assert len(box.calls("exec")) == 2
+    assert box.run("start", "--context", "32768", answer="")[0] == 0
+    assert box.settings()["LLM_CONTEXT"] == "32768"
+    assert len(box.calls("new")) == 1
 
 
 def test_only_one_runtime_at_a_time(box: Box):
     (box.path / "server").write_text("gpu-t4-other T4")
     code, output = box.run("start", answer="y")
     assert code == 1
-    assert "already has a runtime" in output
+    assert "has T4, not L4" in output
     assert box.calls("new") == []
 
 
@@ -251,10 +302,15 @@ def test_connect_forwards_only_to_this_computer(box: Box):
     assert code == 0
     args = (box.path / "ssh-args").read_text().splitlines()
     assert f"127.0.0.1:8080:127.0.0.1:{start_server.PORT}" in args
+    assert "-f" in args  # in the background
     proxy = next(arg for arg in args if arg.startswith("ProxyCommand="))
     assert "--proxy-mode" in proxy
     assert " -s " not in proxy  # would create a runtime
-    assert "still running" in output
+    assert "already open" in output
+    box.run("disconnect")
+    (box.path / "ssh-fails").touch()
+    code, output = box.run("connect")
+    assert (code, "HTTP 429" in output) == (1, True)
 
 
 def test_run_uses_the_project_folder_on_the_runtime(box: Box):
@@ -271,6 +327,7 @@ def test_stop_deletes_the_runtime(box: Box):
     code, output = box.run("stop")
     assert code == 0
     assert "No active sessions" in output
+    assert not (box.path / "tunnel").exists()
     assert box.run("stop")[0] == 0
 
 

@@ -17,24 +17,26 @@ You need:
 
 ## Use it
 
-1. Start a runtime. It asks before it uses compute units, then installs, downloads and tests everything.
+1. Start. It asks before it uses compute units, then installs, downloads and tests everything, and opens a tunnel in the background.
    ```
    scripts/colab_session.sh start
    ```
-   If it ends with a 503 error, connect to an L4 runtime at https://colab.research.google.com instead, then run `scripts/colab_session.sh adopt`.
-2. Open the tunnel and leave this terminal open.
-   ```
-   scripts/colab_session.sh connect
-   ```
-3. In a second terminal, load the API key and try it.
-   ```
-   export LLM_API_KEY="$(sed -n 's/^LLM_API_KEY=//p' .env)"
-   clients/curl_examples.sh
-   ```
-4. **Delete the runtime when you are done.** Closing the tunnel does not stop it.
+   If Colab refuses with a 503 error, connect to an L4 runtime at https://colab.research.google.com when it asks you to, then press Enter. You can also connect in the browser first: `start` then uses that runtime.
+2. Use the model, for example in `opencode`, where you choose it with `/models` (see [Connect your tools](#connect-your-tools)).
+3. **Delete the runtime when you are done.** It uses compute units even when idle.
    ```
    scripts/colab_session.sh stop
    ```
+
+If the tunnel breaks, for example after your computer slept, run `start` again. It keeps the runtime and only reopens the tunnel. `disconnect` closes the tunnel and keeps the runtime.
+
+Short names for `~/.zshrc` or `~/.bashrc`, with the path of your copy:
+
+```
+alias llm-start="$HOME/path/to/remote-llm-inference/scripts/colab_session.sh start"
+alias llm-stop="$HOME/path/to/remote-llm-inference/scripts/colab_session.sh stop"
+alias llm-status="$HOME/path/to/remote-llm-inference/scripts/colab_session.sh status"
+```
 
 The first run creates `.env` with a new API key. Defaults such as the model and context are set there. Options override them for one run.
 
@@ -48,11 +50,11 @@ scripts/colab_session.sh setup --profile chat      # thinking off, faster replie
 scripts/colab_session.sh setup --speculative       # MTP speculative decoding
 ```
 
-`scripts/colab_session.sh help` lists all options. Close and reopen the tunnel if it was open.
+`scripts/colab_session.sh help` lists all options. An open tunnel stays open.
 
 ## Connect your tools
 
-`start` and `setup` write configs for the running settings to `build/clients/`. Examples for the defaults are in `clients/`.
+`start` and `setup` write configs for the running settings to `build/clients/`. Examples for the defaults are in `clients/`. They also say if your OpenCode config does not match yet.
 
 **OpenCode**
 1. Copy the `colab` entry from `build/clients/opencode.example.json` into `provider` in `~/.config/opencode/opencode.json`. Leave your other providers as they are.
@@ -97,10 +99,11 @@ Measured speed at 64K: about 50 tokens per second for replies and 2,300 for long
 
 Do these in order. If one fails, stop there and run `scripts/colab_session.sh stop`.
 
-1. `scripts/colab_session.sh start`, or `adopt` for a runtime from the browser. The GPU line should say L4, and the API tests should end with `0 failed`. Note "VRAM in use (measured)".
-2. `scripts/colab_session.sh connect`. It should print `Connected.`
-3. In a second terminal, with `LLM_API_KEY` set, run the same tests through the tunnel:
+1. `scripts/colab_session.sh start`. The GPU line should say L4, and the API tests should end with `0 failed`. Note "VRAM in use (measured)".
+2. It should end with `Ready: http://127.0.0.1:8080/v1`.
+3. Run the same tests through the tunnel:
    ```
+   export LLM_API_KEY="$(sed -n 's/^LLM_API_KEY=//p' .env)"
    python3 scripts/smoke_test.py
    ```
 4. Test a long stream through the tunnel. "Longest gap" should stay small:
@@ -112,7 +115,7 @@ Do these in order. If one fails, stop there and run `scripts/colab_session.sh st
    mkdir -p /tmp/llm-try && cd /tmp/llm-try && git init
    opencode run --auto --model colab/qwen4-35b-heretic "Write fizzbuzz.py with a pytest test, run the test and fix any failure"
    ```
-6. Try another context with `scripts/colab_session.sh setup --context N`, and repeat steps 2 and 3.
+6. Try another context with `scripts/colab_session.sh setup --context N`, and repeat step 3.
 7. Compare settings on the runtime, with your hourly rate from `colab usage`:
    ```
    scripts/colab_session.sh run 'python3 scripts/benchmark.py --units-per-hour RATE --variant "MTP=--speculative" --variant "FA off=--extra-args \"--flash-attn off\"" --variant "KV q8=--extra-args \"--cache-type-k q8_0 --cache-type-v q8_0\""'
@@ -125,17 +128,17 @@ Do these in order. If one fails, stop there and run `scripts/colab_session.sh st
 - The API only exists on your computer while the tunnel is open. Services that call it from their own servers, possibly Janitor AI, cannot reach it.
 - One request at a time.
 - Every new runtime downloads the model again (32 GB). `--drive-cache` keeps a copy on Google Drive, but mounting Drive from the CLI is reported to time out, and it needs 32 GB of Drive space.
-- The tunnel only reaches runtimes started with `colab_session.sh start` or taken over with `adopt`.
+- The tunnel only reaches runtimes started with `colab_session.sh start` or taken over from the browser.
 - The model has reduced safety training. Treat its answers and tool calls as untrusted.
 
 ## If something goes wrong
 
 | Problem | What to do |
 |---|---|
-| `start` gets no runtime (503) | Don't retry. The Colab CLI often fails to get an L4 while the browser works ([#282](https://github.com/googlecolab/google-colab-cli/issues/282)). Connect to an L4 in the browser, then run `adopt`. If the browser says your account is blocked, stop there. |
+| `start` gets no runtime (503) | Don't retry. The Colab CLI often fails to get an L4 while the browser works ([#282](https://github.com/googlecolab/google-colab-cli/issues/282)). Connect to an L4 in the browser, then press Enter or run `start` again. If the browser says your account is blocked, stop there. |
 | The setup fails | Fix the cause and run `setup`, or run `stop`. The runtime keeps using compute units until then. |
 | Out of memory | Use one of the settings it lists. |
-| "Already-active SSH session" | Colab allows one SSH connection at a time. Close the tunnel before you use `setup` or `run`. |
+| "Already-active SSH session" | Colab allows one SSH connection at a time. Close other connections to the runtime, or run `disconnect` and then `connect`. |
 | "Connection was lost" during the setup | The Colab CLI timed out. Run `setup` again. |
 | Wrong or slow answers | `scripts/colab_session.sh run 'tail -50 build/run/server.log'` |
 
