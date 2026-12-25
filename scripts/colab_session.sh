@@ -21,6 +21,7 @@ STATE="${XDG_STATE_HOME:-$HOME/.local/state}/remote-llm-inference"
 SESSIONS="$STATE/sessions.json" # a separate file, so other Colab projects are never touched
 NAME=llm
 REMOTE=/content/llm
+REMOTE_PORT=8090 # the default in start_server.py
 
 say() { echo "$@" >&2; }
 die() { say "error: $*" && exit 1; }
@@ -102,7 +103,7 @@ setup() {
   (umask 077 && echo "$LLM_API_KEY" >"$stage/api_key")
   tar -czf - -C "$stage" scripts models api_key |
     vm_ssh root@colab-runtime "mkdir -p $REMOTE && tar -xzf - -C $REMOTE" ||
-    die "could not reach the runtime over SSH. It is still running: fix this and run '$0 setup', or '$0 stop'"
+    die "could not reach the runtime over SSH. If the tunnel is open, close it and run '$0 setup'. The runtime is still running: '$0 stop' deletes it"
 
   # Always pass every setting: the notebook's kernel remembers the values of the last run.
   local name settings=()
@@ -114,7 +115,7 @@ setup() {
   say "Running the notebook. The first time takes several minutes, mostly for the download"
   cp "$ROOT/colab/inference.ipynb" "$STATE/inference.ipynb"
   colab_cli exec -f "$STATE/inference.ipynb" --timeout 0 "${settings[@]}" ||
-    die "the setup failed, see above. The runtime is still running: fix this and run '$0 setup', or '$0 stop'"
+    die "the setup failed, see above. If a kernel or connection timed out, run '$0 setup' again. The runtime is still running: '$0 stop' deletes it"
 
   python3 "$ROOT/scripts/make_client_configs.py" "${CLIENT_OPTIONS[@]}"
   say
@@ -182,7 +183,7 @@ connect() {
   say "Press Ctrl+C to disconnect."
   trap : INT # Ctrl+C ends ssh, then the reminder below is shown
   local code=0
-  vm_ssh -N -L "127.0.0.1:$PORT:127.0.0.1:8080" -o ExitOnForwardFailure=yes \
+  vm_ssh -N -L "127.0.0.1:$PORT:127.0.0.1:$REMOTE_PORT" -o ExitOnForwardFailure=yes \
     -o PermitLocalCommand=yes -o "LocalCommand=echo Connected." root@colab-runtime || code=$?
   say
   say "Disconnected (ssh exit code $code). The runtime is still running and uses compute units."

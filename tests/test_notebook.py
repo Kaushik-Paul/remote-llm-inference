@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from download_model import WEIGHTS_DIR
-from start_server import LLAMA_DIR
+from start_server import LLAMA_DIR, PORT
 from test_start_server import SMI, script
 
 ROOT = Path(__file__).parent.parent
@@ -39,8 +39,8 @@ def test_it_stops_when_the_project_is_missing(monkeypatch, tmp_path: Path):
 def test_every_cell_runs_with_the_test_model(monkeypatch, tmp_path: Path, capsys):
     """The whole notebook with real scripts and a real server, on a machine that claims a GPU."""
     with socket.socket() as probe:
-        if probe.connect_ex(("127.0.0.1", 8080)) == 0:
-            pytest.skip("port 8080 is in use")
+        if probe.connect_ex(("127.0.0.1", PORT)) == 0:
+            pytest.skip("the server port is in use")
     project = tmp_path / "llm"
     for folder in ("scripts", "models"):
         shutil.copytree(ROOT / folder, project / folder)
