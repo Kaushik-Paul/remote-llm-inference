@@ -165,3 +165,7 @@ LLM_MODELS_DIR=tests/models python3 scripts/download_model.py stories260k --with
 - Requirements: [docs/SPEC.md](docs/SPEC.md)
 - Plan, decisions and evidence: [docs/PLAN.md](docs/PLAN.md)
 - Instructions for coding agents: [AGENTS.md](AGENTS.md)
+
+## License
+
+[MIT](LICENSE). This covers the code in this repository. The models and llama.cpp are downloaded separately and have their own licenses.
