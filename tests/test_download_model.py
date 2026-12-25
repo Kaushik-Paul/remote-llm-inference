@@ -23,8 +23,22 @@ class Hub:
         self.requests: list[tuple[str, int]] = []
         self.fail: dict[int, int] = {}  # chunk start -> how often it still fails
         self.cut_short: set[int] = set()
+        self.tokens: dict[str, set[str | None]] = {"hub": set(), "file server": set()}
+        self.refuse: int | None = None
 
     def answer(self, request: http.server.BaseHTTPRequestHandler) -> None:
+        # Like the real one, the hub sends the client on to a file server.
+        place = "file server" if request.path.startswith("/files/") else "hub"
+        self.tokens[place].add(request.headers["Authorization"])
+        if self.refuse:
+            request.send_error(self.refuse)
+            return
+        if place == "hub":
+            request.send_response(302)
+            request.send_header("Location", "/files" + request.path)
+            request.send_header("Content-Length", "0")
+            request.end_headers()
+            return
         name = request.path.rsplit("/", 1)[1]
         start, end = map(int, request.headers["Range"].removeprefix("bytes=").split("-"))
         self.requests.append((name, start))
@@ -60,6 +74,7 @@ def hub(monkeypatch: pytest.MonkeyPatch):
     threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     monkeypatch.setattr(download_model, "HUB_URL", f"http://127.0.0.1:{server.server_port}")
     monkeypatch.setattr(download_model, "CHUNK", CHUNK)
+    monkeypatch.delenv("HF_TOKEN", raising=False)
     monkeypatch.setattr(download_model.time, "sleep", lambda seconds: None)
     yield hub
     server.shutdown()
@@ -169,3 +184,34 @@ def test_too_little_disk_space_is_reported_first(
 def test_unknown_quantization(config: ModelConfig, tmp_path: Path):
     with pytest.raises(ConfigError, match="Available: Q4, Q3"):
         fetch_model(config, "Q8", tmp_path)
+
+
+def test_only_the_hub_sees_the_token(
+    hub: Hub, config: ModelConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    (tmp_path / "hf_token").write_text("hf_secret\n")
+    monkeypatch.setattr(download_model, "TOKEN_FILE", tmp_path / "hf_token")
+    fetch_model(config, "Q4", tmp_path)
+    assert hub.tokens == {"hub": {"Bearer hf_secret"}, "file server": {None}}
+
+
+def test_an_empty_token_file_means_no_token(
+    hub: Hub, config: ModelConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    (tmp_path / "hf_token").write_text("\n")
+    monkeypatch.setattr(download_model, "TOKEN_FILE", tmp_path / "hf_token")
+    fetch_model(config, "Q4", tmp_path)
+    assert hub.tokens == {"hub": {None}, "file server": {None}}
+
+
+@pytest.mark.parametrize(
+    ("token", "hint"), [("hf_old", "Check HF_TOKEN"), ("", "may need HF_TOKEN")]
+)
+def test_a_refused_login_names_the_setting(
+    hub: Hub, config: ModelConfig, tmp_path: Path, monkeypatch, token: str, hint: str
+):
+    monkeypatch.setenv("HF_TOKEN", token)
+    hub.refuse = 401
+    with pytest.raises(DownloadError, match=hint) as error:
+        fetch_model(config, "Q4", tmp_path)
+    assert "hf_old" not in str(error.value)

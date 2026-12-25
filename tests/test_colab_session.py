@@ -186,6 +186,19 @@ def test_the_key_stays_secret(box: Box):
     assert box.key() == key
 
 
+def test_the_hugging_face_token_is_copied_privately(box: Box):
+    example = (box.project / ".env.example").read_text()
+    (box.project / ".env").write_text(example.replace("HF_TOKEN=", "HF_TOKEN=hf_secret"))
+    code, output = box.run("start", answer="y")
+    assert code == 0, output
+    with tarfile.open(box.path / "upload.tgz") as archive:
+        assert archive.extractfile("hf_token").read() == b"hf_secret\n"
+        assert archive.getmember("hf_token").mode & 0o777 == 0o600
+    assert "hf_secret" not in output
+    assert "hf_secret" not in (box.path / "calls").read_text()
+    assert "hf_secret" not in (box.path / "ssh-log").read_text()
+
+
 def test_a_refused_start_is_not_repeated(box: Box):
     (box.path / "refuse").touch()
     code, output = box.run("start", answer="y\n")

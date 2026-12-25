@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 api_key
+hf_token
 
 # Model weights and build output
 *.gguf
