@@ -2,7 +2,7 @@
 
 Runs an open-weight GGUF model with llama.cpp on a Google Colab GPU and gives your local coding tools (OpenCode, Crush, OpenAI SDK) a private OpenAI-compatible API. Each model is one config file, so models can be swapped without code changes. The first is Qwen4-35B-A3B Uncensored Heretic v3.
 
-**Status:** all scripts are written and tested locally. **Nothing has run on a Colab GPU yet**, so every memory figure below is an estimate. Work through the [first run checklist](#first-run-checklist) before relying on it.
+**Status:** works on a Colab L4 at 32K and 64K context, with all API tests passing (2026-12-25). Not tested on Colab yet: OpenCode, Crush, the `chat` profile, MTP and 128K. Those steps are in the [first run checklist](#first-run-checklist).
 
 ## Before you start
 
@@ -71,15 +71,17 @@ After changing the context, copy the new limits into your client configs too.
 
 ## Memory on an L4 (24 GB)
 
-Calculated from the model files, not measured. An L4 is reported to have about 23,000 MiB.
+An L4 has 23,034 MiB. Estimates are calculated from the model files. Measured values are from one run on 2026-12-25.
 
-| Context | Estimated VRAM | Longest reply | |
-|---|---|---|---|
-| 8,192 | 19,432 MiB | 2,048 | |
-| 16,384 | 19,634 MiB | 4,096 | |
-| 32,768 | 20,055 MiB | 8,192 | default |
-| 65,536 | 20,851 MiB | 16,384 | experimental |
-| 131,072 | 20,969 MiB | 32,768 | experimental, compressed KV cache |
+| Context | Estimated VRAM | Measured VRAM | Longest reply | |
+|---|---|---|---|---|
+| 8,192 | 19,432 MiB | - | 2,048 | |
+| 16,384 | 19,634 MiB | - | 4,096 | |
+| 32,768 | 20,055 MiB | 20,392 MiB | 8,192 | default |
+| 65,536 | 20,851 MiB | 21,200 MiB | 16,384 | experimental |
+| 131,072 | 20,969 MiB | - | 32,768 | experimental, compressed KV cache |
+
+Measured speed at 64K: about 50 tokens per second for replies and 2,300 for long prompts. A new 48,000-token prompt takes 20 seconds before the reply starts.
 
 - OpenCode's first request is about 11,000 tokens, a third of a 32K context. 64K is worth using if it fits.
 - Thinking counts towards the longest reply, and may use at most half of it.
@@ -128,7 +130,8 @@ Do these in order. If one fails, stop there and run `scripts/colab_session.sh st
 | `start` gets no runtime (503) | Don't retry. The Colab CLI often fails to get an L4 while the browser works ([#282](https://github.com/googlecolab/google-colab-cli/issues/282)). Connect to an L4 in the browser, then run `adopt`. If the browser says your account is blocked, stop there. |
 | The setup fails | Fix the cause and run `setup`, or run `stop`. The runtime keeps using compute units until then. |
 | Out of memory | Use one of the settings it lists. |
-| `connect` says a session limit is reached | Close other SSH connections to the runtime. |
+| "Already-active SSH session" | Colab allows one SSH connection at a time. Close the tunnel before you use `setup` or `run`. |
+| "Connection was lost" during the setup | The Colab CLI timed out. Run `setup` again. |
 | Wrong or slow answers | `scripts/colab_session.sh run 'tail -50 build/run/server.log'` |
 
 ## Another model
