@@ -7,7 +7,7 @@ from pathlib import Path
 
 import make_client_configs
 import pytest
-from make_client_configs import crush, opencode
+from make_client_configs import crush, opencode, opencode_problems
 from mock_server import KEY, mock_server
 from model_config import load_model
 
@@ -63,3 +63,25 @@ def test_curl_examples():
         result = subprocess.run([script], env=env, capture_output=True, text=True, check=True)
     assert "Paris" in result.stdout
     assert "[DONE]" in result.stdout
+
+
+def test_it_says_what_opencode_still_needs(tmp_path: Path):
+    config = load_model("qwen4-35b-heretic")
+    generated = opencode(config, config.preset("L4"), "coding", URL)
+    assert "cannot read" in opencode_problems(generated, tmp_path, KEY)[0]
+
+    path = tmp_path / "opencode.json"
+    path.write_text('{"enabled_providers": ["other"], "provider": {}}')
+    assert len(opencode_problems(generated, tmp_path, KEY)) == 3
+
+    path.write_text(json.dumps(generated | {"enabled_providers": ["other", "colab"]}))
+    (tmp_path / "keys").mkdir()
+    (tmp_path / "keys" / "colab").write_text(KEY)
+    assert opencode_problems(generated, tmp_path, KEY) == []
+    [problem] = opencode_problems(generated, tmp_path, "new-key")
+    assert "API key" in problem
+    assert "new-key" not in problem
+
+    smaller = opencode(config, config.preset("L4", context=32768), "coding", URL)
+    [problem] = opencode_problems(smaller, tmp_path, KEY)
+    assert "is different" in problem

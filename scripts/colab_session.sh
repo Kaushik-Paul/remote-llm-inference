@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Run the model on a Colab GPU and reach it from this computer.
 #
-#   scripts/colab_session.sh start [options]   start a runtime and set it up (asks first)
+#   scripts/colab_session.sh start [options]   do everything until the model answers here. Uses
+#                                              the runtime that is there, or a new one (asks first)
 #   scripts/colab_session.sh adopt [options]   use a runtime you started in the browser (asks first)
 #   scripts/colab_session.sh setup [options]   set up again, or change settings
-#   scripts/colab_session.sh connect           open the tunnel; Ctrl+C closes it
+#   scripts/colab_session.sh connect           open the tunnel in the background
+#   scripts/colab_session.sh disconnect        close the tunnel, keep the runtime
 #   scripts/colab_session.sh run "COMMAND"     run a command in the project folder on the runtime
 #   scripts/colab_session.sh status            runtime, compute units and tunnel
-#   scripts/colab_session.sh stop              delete the runtime
+#   scripts/colab_session.sh stop              close the tunnel and delete the runtime
 #
 # Options: --model NAME, --context N, --quantization NAME, --profile NAME, --speculative,
 #          --extra-args "FLAGS", --drive-cache, --benchmark, --no-tests
@@ -19,6 +21,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/remote-llm-inference"
 SESSIONS="$STATE/sessions.json" # a separate file, so other Colab projects are never touched
+TUNNEL="$STATE/tunnel.sock"
 NAME=llm
 REMOTE=/content/llm
 REMOTE_PORT=8090 # the default in start_server.py
@@ -84,11 +87,13 @@ check_settings() {
 vm_ssh() {
   # Without "-s NAME": with it, the colab tool would create a runtime if none exists.
   # The host key is new for every runtime. Google's tool does not check it either; the
-  # connection itself runs through its authenticated TLS WebSocket.
+  # connection itself runs through its authenticated TLS WebSocket. Colab allows one
+  # connection at a time, so an open tunnel is shared through its control socket.
   local proxy
   proxy="$(printf '%q ' colab --config "$SESSIONS" ssh --proxy-mode --identity "$SSH_KEY")"
-  ssh -o "ProxyCommand=$proxy" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-    -o LogLevel=ERROR -o IdentitiesOnly=yes -i "$SSH_KEY" "$@"
+  # shellcheck disable=SC2086
+  ${DETACH:-} ssh -o "ProxyCommand=$proxy" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+    -o LogLevel=ERROR -o IdentitiesOnly=yes -i "$SSH_KEY" -o "ControlPath=$TUNNEL" "$@"
 }
 
 setup() {
@@ -103,7 +108,7 @@ setup() {
   (umask 077 && echo "$LLM_API_KEY" >"$stage/api_key")
   tar -czf - -C "$stage" scripts models api_key |
     vm_ssh root@colab-runtime "mkdir -p $REMOTE && tar -xzf - -C $REMOTE" ||
-    die "could not reach the runtime over SSH. If the tunnel is open, close it and run '$0 setup'. The runtime is still running: '$0 stop' deletes it"
+    die "could not reach the runtime over SSH. Run '$0 disconnect', then '$0 setup'. The runtime is still running: '$0 stop' deletes it"
 
   # Always pass every setting: the notebook's kernel remembers the values of the last run.
   local name settings=()
@@ -117,9 +122,8 @@ setup() {
   colab_cli exec -f "$STATE/inference.ipynb" --timeout 0 "${settings[@]}" ||
     die "the setup failed, see above. If a kernel or connection timed out, run '$0 setup' again. The runtime is still running: '$0 stop' deletes it"
 
-  python3 "$ROOT/scripts/make_client_configs.py" "${CLIENT_OPTIONS[@]}"
-  say
-  say "The model is running. Next: $0 connect"
+  connect
+  LLM_API_KEY="$LLM_API_KEY" python3 "$ROOT/scripts/make_client_configs.py" "${CLIENT_OPTIONS[@]}" --check-opencode
 }
 
 start() {
@@ -127,11 +131,18 @@ start() {
   local active
   # This also forgets a runtime of this project that Colab has ended by itself.
   active="$(colab_cli sessions)" || die "the colab tool failed: $active"
-  has_session && die "this project already has a runtime. Use: $0 setup, connect or stop"
+  if has_session; then
+    say "This project already has a runtime."
+    if ((OPTION_COUNT == 0)); then
+      connect
+      healthy && return
+    fi
+    setup
+    return
+  fi
   if [[ "$active" != *"No active sessions found"* ]]; then
-    say "$active"
-    say "Your account already has a runtime, and this project uses one at a time."
-    die "stop it first. Or, if you started it in the browser for this project, run: $0 adopt"
+    adopt # one runtime at a time, so use the one that is there or stop
+    return
   fi
   local answer
   read -r -p "Start a ${LLM_GPU:-L4} runtime for $LLM_MODEL? It uses compute units until you stop it. [y/N] " answer
@@ -141,10 +152,12 @@ start() {
   if ! COLAB_CLI_ASSIGN_RETRIES=0 colab_cli new -s "$NAME" --gpu "${LLM_GPU:-L4}"; then
     say
     say "Colab did not give you a runtime. Do not try again right away."
-    say "This often happens with the colab tool while the browser still works. Instead:"
-    say "  1. Open https://colab.research.google.com, choose a ${LLM_GPU:-L4} runtime and connect."
-    say "  2. Run: $0 adopt"
-    die "if the browser says your account is blocked, stop there. '$0 status' shows any runtime"
+    say "This often happens with the colab tool while the browser still works. Instead, open"
+    say "https://colab.research.google.com, choose a ${LLM_GPU:-L4} runtime and click Connect."
+    say "If the browser says your account is blocked, press Ctrl+C and stop there."
+    read -r -p "Press Enter when the browser is connected, or Ctrl+C to give up. "
+    adopt
+    return
   fi
   date +%s >"$STATE/started"
   setup
@@ -177,17 +190,36 @@ adopt() {
   setup
 }
 
+healthy() { curl -fsS --max-time 5 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; }
+close_tunnel() { ssh -o "ControlPath=$TUNNEL" -O exit root@colab-runtime >/dev/null 2>&1 || true; }
+
+# The tunnel runs in the background, and the other commands share its connection. It is never
+# reopened by itself: if it breaks, a person runs "start" or "connect" again.
 connect() {
-  say "API: http://127.0.0.1:$PORT/v1"
-  say "Key: LLM_API_KEY in $ROOT/.env"
-  say "Press Ctrl+C to disconnect."
-  trap : INT # Ctrl+C ends ssh, then the reminder below is shown
-  local code=0
-  vm_ssh -N -L "127.0.0.1:$PORT:127.0.0.1:$REMOTE_PORT" -o ExitOnForwardFailure=yes \
-    -o PermitLocalCommand=yes -o "LocalCommand=echo Connected." root@colab-runtime || code=$?
-  say
-  say "Disconnected (ssh exit code $code). The runtime is still running and uses compute units."
-  say "Delete it with: $0 stop"
+  if healthy && ssh -o "ControlPath=$TUNNEL" -O check root@colab-runtime 2>/dev/null; then
+    say "The tunnel is already open."
+  else
+    close_tunnel
+    say "Opening the tunnel"
+    # setsid: closing the terminal must not end the tunnel.
+    if ! DETACH="setsid --wait" vm_ssh -f -N -o ControlMaster=yes -o ExitOnForwardFailure=yes \
+      -L "127.0.0.1:$PORT:127.0.0.1:$REMOTE_PORT" root@colab-runtime \
+      </dev/null >"$STATE/tunnel.log" 2>&1; then
+      cat "$STATE/tunnel.log" >&2
+      die "could not open the tunnel. The runtime is still running: '$0 stop' deletes it"
+    fi
+  fi
+  if ! healthy; then
+    say "The tunnel is open, but the model does not answer. Run '$0 setup' to start it."
+    return
+  fi
+  say "Ready: http://127.0.0.1:$PORT/v1"
+  say "The runtime uses compute units until you run '$0 stop'."
+}
+
+disconnect() {
+  close_tunnel
+  say "The tunnel is closed. The runtime is still running and uses compute units."
 }
 
 run() {
@@ -201,7 +233,7 @@ status() {
   if has_session && [[ -f "$STATE/started" ]]; then
     echo "Started $((($(date +%s) - $(<"$STATE/started")) / 60)) minutes ago"
   fi
-  if curl -fsS --max-time 5 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
+  if healthy; then
     echo "Tunnel: connected, the model is ready on http://127.0.0.1:$PORT/v1"
   else
     echo "Tunnel: not connected, or the model is not ready"
@@ -209,6 +241,7 @@ status() {
 }
 
 stop() {
+  close_tunnel
   colab_cli sessions >/dev/null # forgets a runtime that Colab has ended by itself
   if has_session; then
     colab_cli stop
@@ -222,13 +255,14 @@ stop() {
 action="${1:-}"
 (($#)) && shift
 case "$action" in
-  start | adopt | setup | connect | run | status | stop) ;;
+  start | adopt | setup | connect | disconnect | run | status | stop) ;;
   help | -h | --help) usage && exit 0 ;;
   *) usage >&2 && exit 2 ;;
 esac
 command -v colab >/dev/null || die "the colab tool is missing. Install it: uv tool install google-colab-cli"
 (umask 077 && mkdir -p "$STATE")
 load_settings
+OPTION_COUNT=$#
 if [[ "$action" == start || "$action" == adopt || "$action" == setup ]]; then
   parse_options "$@"
   check_settings
