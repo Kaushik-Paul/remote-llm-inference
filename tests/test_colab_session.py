@@ -11,6 +11,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
+import start_server
 
 ROOT = Path(__file__).parent.parent
 FAKE_COLAB = """#!/usr/bin/env python3
@@ -249,7 +250,7 @@ def test_connect_forwards_only_to_this_computer(box: Box):
     code, output = box.run("connect")
     assert code == 0
     args = (box.path / "ssh-args").read_text().splitlines()
-    assert "127.0.0.1:8080:127.0.0.1:8080" in args
+    assert f"127.0.0.1:8080:127.0.0.1:{start_server.PORT}" in args
     proxy = next(arg for arg in args if arg.startswith("ProxyCommand="))
     assert "--proxy-mode" in proxy
     assert " -s " not in proxy  # would create a runtime
